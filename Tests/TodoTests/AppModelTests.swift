@@ -150,4 +150,32 @@ final class AppModelTests: XCTestCase {
         model.addTask(title: "第二个")
         XCTAssertEqual(model.tasks.map(\.title), ["第二个", "第一个"])
     }
+
+    func testSidebarVisibilityDefaultsPersistenceAndSelectionFallback() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(dataDir: dir, notificationsEnabled: false)
+        await model.start()
+        XCTAssertTrue(model.isSidebarItemVisible(SidebarVisibility.myDay))
+        XCTAssertFalse(model.isSidebarItemVisible(SidebarVisibility.important))
+        XCTAssertFalse(model.isSidebarItemVisible(SidebarVisibility.planned))
+        XCTAssertFalse(model.isSidebarItemVisible(SidebarVisibility.all))
+        XCTAssertFalse(model.isSidebarItemVisible(SidebarVisibility.completed))
+
+        let list = try XCTUnwrap(model.lists.first)
+        XCTAssertTrue(model.isSidebarItemVisible(SidebarVisibility.list(list.id)))
+
+        model.select(.important)
+        model.setSidebarItemVisible(SidebarVisibility.important, false)
+        XCTAssertEqual(model.selection, .myDay)
+
+        model.setSidebarItemVisible(SidebarVisibility.important, true)
+        model.setSidebarItemVisible(SidebarVisibility.list(list.id), false)
+        XCTAssertFalse(model.isSidebarItemVisible(SidebarVisibility.list(list.id)))
+
+        let reloaded = AppModel(dataDir: dir, notificationsEnabled: false)
+        await reloaded.start()
+        XCTAssertTrue(reloaded.isSidebarItemVisible(SidebarVisibility.important))
+        XCTAssertFalse(reloaded.isSidebarItemVisible(SidebarVisibility.list(list.id)))
+    }
 }

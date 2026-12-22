@@ -7,10 +7,10 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 300)
         } content: {
             TaskAreaView()
-                .navigationSplitViewColumnWidth(min: 430, ideal: 520)
+                .navigationSplitViewColumnWidth(min: 460, ideal: 540)
                 .overlay(alignment: .bottom) {
                     if let undo = model.undo {
                         HStack(spacing: 12) {
@@ -32,7 +32,7 @@ struct ContentView: View {
                 }
         } detail: {
             ZStack {
-                Color(nsColor: .windowBackgroundColor)
+                Color(nsColor: .textBackgroundColor)
                     .ignoresSafeArea()
                 if showDetail {
                     if model.detailTask != nil {
@@ -44,7 +44,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 440)
+            .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 460)
         }
         .navigationSplitViewStyle(.balanced)
         .preferredColorScheme(colorScheme)

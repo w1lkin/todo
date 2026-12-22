@@ -65,9 +65,9 @@ struct TaskAreaView: View {
                 sortChip(list)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 32)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 20)
+        .padding(.top, 34)
+        .padding(.bottom, 12)
     }
 
     private var listForSelection: TaskList? {
@@ -219,9 +219,9 @@ struct TaskAreaView: View {
             RoundedRectangle(cornerRadius: isThemedList ? 4 : 8)
                 .fill(isThemedList ? Color.black.opacity(0.40) : Color.primary.opacity(0.05))
         )
-        .padding(.horizontal, 14)
-        .padding(.top, 4)
-        .padding(.bottom, isThemedList ? 14 : 10)
+        .padding(.horizontal, 20)
+        .padding(.top, 6)
+        .padding(.bottom, isThemedList ? 18 : 14)
     }
 
     private func focusQuickAdd() {
@@ -299,7 +299,7 @@ struct TaskListView: View {
         TaskRowView(task: task, showsListName: showsListName)
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+            .listRowInsets(EdgeInsets(top: 2.5, leading: 18, bottom: 2.5, trailing: 18))
     }
 
     private var showsListName: Bool {
@@ -512,7 +512,7 @@ struct BatchToolbar: View {
             .padding(.vertical, 7)
             .background(.regularMaterial)
             .overlay(alignment: .top) { Divider() }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 18)
             .padding(.bottom, 4)
         }
     }
@@ -578,8 +578,8 @@ struct MyDaySuggestionsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
         }
     }
 }
@@ -595,7 +595,7 @@ struct PlannedListView: View {
                         TaskRowView(task: task, showsListName: true)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                            .listRowInsets(EdgeInsets(top: 3, leading: 18, bottom: 3, trailing: 18))
                     }
                 } header: {
                     HStack {
@@ -631,7 +631,7 @@ struct CompletedGroupedView: View {
                             TaskRowView(task: task, showsListName: false)
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
-                                .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                                .listRowInsets(EdgeInsets(top: 3, leading: 18, bottom: 3, trailing: 18))
                         }
                     } header: {
                         HStack(spacing: 6) {
@@ -682,7 +682,7 @@ struct SearchResultsView: View {
                             .foregroundStyle(model.tagFilter == tag ? Color.accentColor : Color.primary)
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 18)
                     .padding(.vertical, 8)
                 }
             }
@@ -695,7 +695,7 @@ struct SearchResultsView: View {
                                 TaskRowView(task: task, showsListName: false)
                                     .listRowSeparator(.hidden)
                                     .listRowBackground(Color.clear)
-                                    .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
+                                    .listRowInsets(EdgeInsets(top: 3, leading: 18, bottom: 3, trailing: 18))
                             }
                         } header: {
                             HStack(spacing: 6) {

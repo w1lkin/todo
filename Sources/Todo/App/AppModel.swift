@@ -39,6 +39,7 @@ final class AppModel {
 
     var lists: [TaskList] = []
     var listCounts: [String: Int] = [:]
+    var hiddenSidebarItems: Set<String> = SidebarVisibility.defaultHidden
     var selection: SidebarSelection = .myDay
     var tasks: [TaskItem] = []
     var completedTasks: [TaskItem] = []
@@ -104,6 +105,11 @@ final class AppModel {
         env = environment
         _ = try environment.lists.ensureDefaultList()
         appearance = (try environment.settings.string(for: SettingsKey.appearance)) ?? "system"
+        if let raw = try environment.settings.string(for: SettingsKey.hiddenSidebarItems) {
+            hiddenSidebarItems = Set(raw.split(separator: ",").map(String.init))
+        } else {
+            hiddenSidebarItems = SidebarVisibility.defaultHidden
+        }
         lists = try environment.lists.all()
     }
 
@@ -260,15 +266,21 @@ final class AppModel {
 
     func moveList(fromOffsets: IndexSet, toOffset: Int) {
         guard let env else { return }
-        var ids = lists.map(\.id)
-        let moving = fromOffsets.sorted().map { ids[$0] }
-        fromOffsets.sorted(by: >).forEach { ids.remove(at: $0) }
+        let defaultList = lists.first { $0.isDefault }
+        var reorderable = lists.filter { !$0.isDefault && isSidebarItemVisible(SidebarVisibility.list($0.id)) }
+        let moving = fromOffsets.sorted().compactMap { reorderable.indices.contains($0) ? reorderable[$0] : nil }
+        fromOffsets.sorted(by: >).forEach { if reorderable.indices.contains($0) { reorderable.remove(at: $0) } }
         let removedBefore = fromOffsets.filter { $0 < toOffset }.count
-        ids.insert(contentsOf: moving, at: toOffset - removedBefore)
+        let insertIndex = min(max(toOffset - removedBefore, 0), reorderable.count)
+        reorderable.insert(contentsOf: moving, at: insertIndex)
+        let hidden = lists.filter { !$0.isDefault && !isSidebarItemVisible(SidebarVisibility.list($0.id)) }
+        var ordered: [TaskList] = []
+        if let defaultList { ordered.append(defaultList) }
+        ordered.append(contentsOf: reorderable)
+        ordered.append(contentsOf: hidden)
         do {
             var previous: String?
-            for id in ids {
-                guard var list = try env.lists.find(id: id) else { continue }
+            for var list in ordered {
                 let position = FractionalPosition.between(previous, nil)
                 list.position = position
                 try env.lists.update(list)
@@ -276,6 +288,41 @@ final class AppModel {
             }
             reload()
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    func isSidebarItemVisible(_ token: String) -> Bool {
+        !hiddenSidebarItems.contains(token)
+    }
+
+    func setSidebarItemVisible(_ token: String, _ visible: Bool) {
+        if visible {
+            hiddenSidebarItems.remove(token)
+        } else {
+            hiddenSidebarItems.insert(token)
+        }
+        try? env?.settings.setString(hiddenSidebarItems.sorted().joined(separator: ","),
+                                     for: SettingsKey.hiddenSidebarItems)
+        if !visible && selectionMatches(token) {
+            selection = .myDay
+            selectedTaskId = nil
+            checkedIds.removeAll()
+            reload()
+        }
+    }
+
+    private func selectionMatches(_ token: String) -> Bool {
+        switch (token, selection) {
+        case (SidebarVisibility.myDay, .myDay),
+             (SidebarVisibility.important, .important),
+             (SidebarVisibility.planned, .planned),
+             (SidebarVisibility.all, .all),
+             (SidebarVisibility.completed, .completed):
+            return true
+        case let (token, .list(id)) where token == SidebarVisibility.list(id):
+            return true
+        default:
+            return false
+        }
     }
 
     func updateAppearance(_ value: String) {

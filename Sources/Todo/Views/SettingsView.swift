@@ -14,7 +14,7 @@ struct SettingsView: View {
             generalTab.tabItem { Label("通用", systemImage: "gearshape") }
             dataTab.tabItem { Label("数据", systemImage: "externaldrive") }
         }
-        .frame(width: 580, height: 460)
+        .frame(width: 580, height: 540)
         .task { await refreshAuth() }
         .alert("还原备份", isPresented: Binding(
             get: { restoreCandidate != nil },
@@ -32,21 +32,41 @@ struct SettingsView: View {
 
     private var generalTab: some View {
         Form {
-            Picker("外观", selection: Binding(
-                get: { model.appearance },
-                set: { model.updateAppearance($0) }
-            )) {
-                Text("跟随系统").tag("system")
-                Text("浅色").tag("light")
-                Text("深色").tag("dark")
+            Section("外观") {
+                Picker("外观", selection: Binding(
+                    get: { model.appearance },
+                    set: { model.updateAppearance($0) }
+                )) {
+                    Text("跟随系统").tag("system")
+                    Text("浅色").tag("light")
+                    Text("深色").tag("dark")
+                }
             }
-            LabeledContent("通知权限") { Text(authText) }
-            HStack {
-                Button("发送测试通知") { model.sendTestNotification() }
-                Button("重新查询权限") { Task { await refreshAuth() } }
+            Section("显示/隐藏列表") {
+                ForEach(SidebarVisibility.smartItems, id: \.token) { item in
+                    Toggle(item.title, isOn: visibilityBinding(item.token))
+                }
+                ForEach(model.lists) { list in
+                    Toggle(list.isDefault ? "\(list.name)（默认列表）" : list.name,
+                           isOn: visibilityBinding(SidebarVisibility.list(list.id)))
+                }
+            }
+            Section("通知") {
+                LabeledContent("通知权限") { Text(authText) }
+                HStack {
+                    Button("发送测试通知") { model.sendTestNotification() }
+                    Button("重新查询权限") { Task { await refreshAuth() } }
+                }
             }
         }
         .padding(16)
+    }
+
+    private func visibilityBinding(_ token: String) -> Binding<Bool> {
+        Binding(
+            get: { model.isSidebarItemVisible(token) },
+            set: { model.setSidebarItemVisible(token, $0) }
+        )
     }
 
     private var dataTab: some View {

@@ -12,6 +12,18 @@ struct SidebarView: View {
     @State private var deleteCandidate: TaskList?
     @FocusState private var searchFocus: Bool
 
+    private var rowInsets: EdgeInsets {
+        EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 10)
+    }
+
+    private var defaultList: TaskList? {
+        model.lists.first { $0.isDefault }
+    }
+
+    private var visibleUserLists: [TaskList] {
+        model.lists.filter { !$0.isDefault && model.isSidebarItemVisible(SidebarVisibility.list($0.id)) }
+    }
+
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
@@ -22,17 +34,33 @@ struct SidebarView: View {
                 set: { if let value = $0 { model.select(value) } }
             )) {
                 Section {
-                    smartRow("我的一天", icon: "sun.max", selection: .myDay)
-                    smartRow("重要", icon: "star", selection: .important)
-                    smartRow("计划", icon: "calendar", selection: .planned)
-                    smartRow("所有", icon: "tray.full", selection: .all)
-                    smartRow("已完成", icon: "checkmark.circle", selection: .completed)
+                    if model.isSidebarItemVisible(SidebarVisibility.myDay) {
+                        smartRow("我的一天", icon: "sun.max", selection: .myDay)
+                    }
+                    if model.isSidebarItemVisible(SidebarVisibility.important) {
+                        smartRow("重要", icon: "star", selection: .important)
+                    }
+                    if model.isSidebarItemVisible(SidebarVisibility.planned) {
+                        smartRow("计划", icon: "calendar", selection: .planned)
+                    }
+                    if model.isSidebarItemVisible(SidebarVisibility.all) {
+                        smartRow("所有", icon: "tray.full", selection: .all)
+                    }
+                    if model.isSidebarItemVisible(SidebarVisibility.completed) {
+                        smartRow("已完成", icon: "checkmark.circle", selection: .completed)
+                    }
+                    if let defaultList, model.isSidebarItemVisible(SidebarVisibility.list(defaultList.id)) {
+                        defaultListRow(defaultList)
+                            .tag(SidebarSelection.list(defaultList.id))
+                            .contextMenu { listMenu(defaultList) }
+                    }
                 }
                 Section {
                     Divider()
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                         .listRowSeparator(.hidden)
                         .selectionDisabled(true)
-                    ForEach(model.lists) { list in
+                    ForEach(visibleUserLists) { list in
                         listRow(list)
                             .tag(SidebarSelection.list(list.id))
                             .contextMenu { listMenu(list) }
@@ -89,7 +117,7 @@ struct SidebarView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .padding(.top, 38)
         .padding(.bottom, 12)
     }
@@ -119,8 +147,8 @@ struct SidebarView: View {
         .padding(.vertical, 7)
         .background(Capsule().fill(Color(nsColor: .textBackgroundColor)))
         .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
     }
 
     private func smartRow(_ title: String, icon: String, selection: SidebarSelection) -> some View {
@@ -131,9 +159,36 @@ struct SidebarView: View {
                 .frame(width: 22)
             Text(title)
                 .font(.system(size: 13))
+            Spacer(minLength: 0)
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 5)
+        .listRowInsets(rowInsets)
         .tag(selection)
+    }
+
+    @ViewBuilder
+    private func defaultListRow(_ list: TaskList) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "house")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 22)
+            if renamingId == list.id {
+                TextField("列表名称", text: $renameText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .focused($renameFocused)
+                    .onSubmit { commitRename(list) }
+                    .onExitCommand { renamingId = nil }
+            } else {
+                Text(list.name)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 5)
+        .listRowInsets(rowInsets)
     }
 
     @ViewBuilder
@@ -145,6 +200,7 @@ struct SidebarView: View {
             if renamingId == list.id {
                 TextField("列表名称", text: $renameText)
                     .textFieldStyle(.plain)
+                    .font(.system(size: 13))
                     .focused($renameFocused)
                     .onSubmit { commitRename(list) }
                     .onExitCommand { renamingId = nil }
@@ -159,7 +215,8 @@ struct SidebarView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 5)
+        .listRowInsets(rowInsets)
     }
 
     @ViewBuilder
@@ -202,8 +259,8 @@ struct SidebarView: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
         } else {
             HStack(spacing: 8) {
                 Button { beginAddList() } label: {
@@ -228,7 +285,7 @@ struct SidebarView: View {
                 .help("设置")
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.vertical, 13)
         }
     }
 

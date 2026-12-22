@@ -9,7 +9,7 @@ struct TodoApp: App {
         WindowGroup("Todo") {
             ContentView()
                 .environment(model)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 1020, minHeight: 640)
                 .task { await model.start() }
         }
         .windowStyle(.hiddenTitleBar)

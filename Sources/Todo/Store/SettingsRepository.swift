@@ -4,6 +4,26 @@ enum SettingsKey {
     static let appearance = "appearance"
     static let lastBackupAt = "last_backup_at"
     static let legacyImportDone = "legacy_import_done"
+    static let hiddenSidebarItems = "hidden_sidebar_items"
+}
+
+enum SidebarVisibility {
+    static let myDay = "myDay"
+    static let important = "important"
+    static let planned = "planned"
+    static let all = "all"
+    static let completed = "completed"
+    static let defaultHidden: Set<String> = [important, planned, all, completed]
+
+    static func list(_ id: String) -> String { "list:\(id)" }
+
+    static let smartItems: [(token: String, title: String)] = [
+        (myDay, "我的一天"),
+        (important, "重要"),
+        (planned, "计划"),
+        (all, "所有"),
+        (completed, "已完成")
+    ]
 }
 
 final class SettingsRepository {
