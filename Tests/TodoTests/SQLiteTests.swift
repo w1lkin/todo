@@ -37,6 +37,25 @@ final class SQLiteTests: XCTestCase {
         XCTAssertNil(try SettingsRepository(db: db).string(for: "k"))
     }
 
+    func testNestedTransactionUsesSavepoint() throws {
+        let db = try SQLiteDB(path: tempDBPath())
+        try Schema.migrate(db)
+        try db.transaction {
+            try db.execute("INSERT INTO settings(key, value) VALUES(?, ?);", ["outer", "1"])
+            try db.transaction {
+                try db.execute("INSERT INTO settings(key, value) VALUES(?, ?);", ["inner", "2"])
+            }
+        }
+        let repo = SettingsRepository(db: db)
+        XCTAssertEqual(try repo.string(for: "outer"), "1")
+        XCTAssertEqual(try repo.string(for: "inner"), "2")
+        XCTAssertThrowsError(try db.transaction {
+            try db.execute("INSERT INTO settings(key, value) VALUES(?, ?);", ["rolled", "3"])
+            throw DBError.step("boom")
+        })
+        XCTAssertNil(try repo.string(for: "rolled"))
+    }
+
     func testSettingsRoundTrip() throws {
         let db = try SQLiteDB(path: tempDBPath())
         try Schema.migrate(db)

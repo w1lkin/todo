@@ -24,6 +24,7 @@ enum DBError: Error, LocalizedError, Equatable {
 final class SQLiteDB {
     private var handle: OpaquePointer?
     private let lock = NSRecursiveLock()
+    private var transactionDepth = 0
 
     init(path: String) throws {
         var db: OpaquePointer?
@@ -73,12 +74,32 @@ final class SQLiteDB {
     }
 
     func transaction<T>(_ body: () throws -> T) throws -> T {
+        lock.lock(); defer { lock.unlock() }
+        if transactionDepth > 0 {
+            let savepoint = "sp_\(transactionDepth)"
+            try execute("SAVEPOINT \(savepoint);")
+            transactionDepth += 1
+            do {
+                let result = try body()
+                transactionDepth -= 1
+                try execute("RELEASE SAVEPOINT \(savepoint);")
+                return result
+            } catch {
+                transactionDepth -= 1
+                try? execute("ROLLBACK TO SAVEPOINT \(savepoint);")
+                try? execute("RELEASE SAVEPOINT \(savepoint);")
+                throw error
+            }
+        }
         try execute("BEGIN IMMEDIATE;")
+        transactionDepth = 1
         do {
             let result = try body()
+            transactionDepth = 0
             try execute("COMMIT;")
             return result
         } catch {
+            transactionDepth = 0
             try? execute("ROLLBACK;")
             throw error
         }
