@@ -27,7 +27,8 @@ extension AppModel {
             } else if selection == .myDay {
                 addToMyDay = true
             }
-            let topPosition = try env.tasks.incompleteTasks(inList: targetListId).first?.position
+            let descending = (try? env.lists.find(id: targetListId))?.sortDirection == .desc
+            let existing = try env.tasks.incompleteTasks(inList: targetListId)
             var created: [TaskItem] = []
             for line in trimmed.split(whereSeparator: \.isNewline).map(String.init) where !line.isEmpty {
                 var task = try env.tasks.create(title: line, listId: targetListId)
@@ -37,11 +38,14 @@ extension AppModel {
                 }
                 created.append(task)
             }
-            var nextTop = topPosition
+            var anchor = descending ? existing.last?.position : existing.first?.position
             for var task in created.reversed() {
-                task.position = FractionalPosition.between(nil, nextTop)
+                let position = descending
+                    ? FractionalPosition.between(anchor, nil)
+                    : FractionalPosition.between(nil, anchor)
+                task.position = position
                 try env.tasks.update(task)
-                nextTop = task.position
+                anchor = position
             }
             reload()
             Task { await rescheduleNotifications() }
@@ -234,8 +238,11 @@ extension AppModel {
     func applyTaskOrder(ids: [String]) {
         guard let env else { return }
         do {
+            let descending = selection.listId
+                .flatMap { try? env.lists.find(id: $0) }?.sortDirection == .desc
+            let orderedIds = descending ? ids.reversed() : ids
             var previous: String?
-            for id in ids {
+            for id in orderedIds {
                 guard var task = try env.tasks.find(id: id) else { continue }
                 let position = FractionalPosition.between(previous, nil)
                 task.position = position

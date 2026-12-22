@@ -59,6 +59,21 @@ struct ContentView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .overlay {
+            if let progress = model.importProgress {
+                ZStack {
+                    Color.black.opacity(0.25)
+                        .ignoresSafeArea()
+                    ImportProgressView(progress: progress)
+                        .padding(20)
+                        .frame(width: 380)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .shadow(color: .black.opacity(0.2), radius: 18, y: 4)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {}
+            }
+        }
     }
 
     private var colorScheme: ColorScheme? {

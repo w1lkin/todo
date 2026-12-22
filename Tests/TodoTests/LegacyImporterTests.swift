@@ -113,4 +113,61 @@ final class LegacyImporterTests: XCTestCase {
         XCTAssertEqual(files.map(\.lastPathComponent), ["note.txt"])
         XCTAssertFalse(FileManager.default.fileExists(atPath: staleFile.path))
     }
+
+    func testImportReportsProgress() throws {
+        let dataDir = temp.appendingPathComponent("data3", isDirectory: true)
+        try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        let db = try SQLiteDB(path: dataDir.appendingPathComponent("todo.sqlite").path)
+        try Schema.migrate(db)
+        var updates: [ImportProgress] = []
+        _ = try LegacyImporter(db: db, dataDir: dataDir)
+            .importLegacy(databasePath: legacyPath, attachmentsPath: attachmentsDir, now: Date(),
+                          progress: { updates.append($0) })
+        XCTAssertFalse(updates.isEmpty)
+        XCTAssertEqual(updates.first?.fraction, 0.02)
+        XCTAssertEqual(updates.last?.fraction, 1.0)
+        XCTAssertEqual(updates.last?.message, "导入完成")
+        for pair in zip(updates, updates.dropFirst()) {
+            XCTAssertLessThanOrEqual(pair.0.fraction, pair.1.fraction)
+        }
+    }
+
+    func testImportPreservesMicrosoftToDoOrdering() throws {
+        let legacy = try SQLiteDB(path: legacyPath.path)
+        try legacy.execute("INSERT INTO task_folders VALUES(?,?,?,?,?,?,?,?,?,?);",
+                           ["folder-2", "列表A", "blue", "mountain", "2020-01-02T00:00:00.000",
+                            "STORED_POSITION", "DESCENDING", 1, 0, 0])
+        try legacy.execute("INSERT INTO task_folders VALUES(?,?,?,?,?,?,?,?,?,?);",
+                           ["folder-3", "列表B", "red", "mountain", "2020-01-01T00:00:00.000",
+                            "BY_CREATION_DATE", "DESCENDING", 1, 0, 0])
+        try legacy.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);",
+                           ["task-3", "online-3", "folder-2", "旧任务", "", "Text", "NotStarted",
+                            nil, 0, 0, nil, nil, 1, "", "", nil, nil, "2021-01-01T00:00:00.000",
+                            "2021-01-01T00:00:00.000", "2021-01-01T00:00:00.000", nil, 0])
+        try legacy.execute("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);",
+                           ["task-4", "online-4", "folder-2", "新任务", "", "Text", "NotStarted",
+                            nil, 0, 0, nil, nil, 1, "", "", nil, nil, "2022-01-01T00:00:00.000",
+                            "2022-01-01T00:00:00.000", "2022-01-01T00:00:00.000", nil, 0])
+        try legacy.execute("INSERT INTO steps VALUES(?,?,?,?,?,?,?);",
+                           ["step-2", "task-1", "第二步", 0, "Z", "2026-12-21T00:00:00.000", 0])
+
+        let dataDir = temp.appendingPathComponent("data4", isDirectory: true)
+        try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        let db = try SQLiteDB(path: dataDir.appendingPathComponent("todo.sqlite").path)
+        try Schema.migrate(db)
+        _ = try LegacyImporter(db: db, dataDir: dataDir)
+            .importLegacy(databasePath: legacyPath, attachmentsPath: nil, now: Date())
+
+        let lists = try ListRepository(db: db).all()
+        XCTAssertEqual(lists.map(\.name), ["工作", "列表A", "列表B"])
+        XCTAssertEqual(lists[1].sortOrder, .position)
+        XCTAssertEqual(lists[1].sortDirection, .desc)
+        XCTAssertEqual(lists[2].sortOrder, .created)
+        XCTAssertEqual(lists[2].sortDirection, .desc)
+
+        let taskRepo = TaskRepository(db: db)
+        XCTAssertEqual(try taskRepo.sortedIncompleteTasks(inList: lists[1]).map(\.title), ["新任务", "旧任务"])
+        let open = try XCTUnwrap(taskRepo.allActiveTasks().first { $0.title == "写周报 #工作" })
+        XCTAssertEqual(try StepRepository(db: db).steps(for: open.id).map(\.title), ["整理数据", "第二步"])
+    }
 }

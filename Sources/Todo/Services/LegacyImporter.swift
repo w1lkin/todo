@@ -9,6 +9,11 @@ struct ImportReport: Equatable {
     var missingLocalFiles: [String] = []
 }
 
+struct ImportProgress: Equatable, Sendable {
+    let message: String
+    let fraction: Double
+}
+
 final class LegacyImporter {
     private let db: SQLiteDB
     private let dataDir: URL
@@ -28,7 +33,8 @@ final class LegacyImporter {
             .appendingPathComponent("Library/Group Containers/UBF8T346G9.com.microsoft.to-do-mac/Documents/attachments")
     }
 
-    func importLegacy(databasePath: URL, attachmentsPath: URL?, now: Date = Date()) throws -> ImportReport {
+    func importLegacy(databasePath: URL, attachmentsPath: URL?, now: Date = Date(),
+                      progress: ((ImportProgress) -> Void)? = nil) throws -> ImportReport {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("legacy-import-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -41,11 +47,84 @@ final class LegacyImporter {
                 try? fm.copyItem(at: side, to: URL(fileURLWithPath: copied.path + suffix))
             }
         }
+
+        var lastReported = -1.0
+        func emit(_ fraction: Double, _ message: String, force: Bool = false) {
+            let clamped = min(max(fraction, 0), 1)
+            guard force || clamped - lastReported >= 0.004 else { return }
+            lastReported = clamped
+            progress?(ImportProgress(message: message, fraction: clamped))
+        }
+
+        emit(0.02, "正在读取旧数据…", force: true)
         let legacy = try SQLiteDB(path: copied.path)
-        let folders = try legacy.query("SELECT * FROM task_folders WHERE deleted = 0;")
+        let folders = try legacy.query("SELECT * FROM task_folders WHERE deleted = 0 ORDER BY is_default DESC, position DESC;")
         let legacyTasks = try legacy.query("SELECT * FROM tasks WHERE deleted = 0;")
         let legacySteps = try legacy.query("SELECT * FROM steps WHERE deleted = 0;")
         let legacyLinks = try legacy.query("SELECT * FROM linked_entities WHERE deleted = 0;")
+
+        // 先建立旧列表本地 ID → 新列表 ID 的映射，用于按列表分组任务
+        var orderedFolderRows: [(row: [String: Any?], id: String)] = []
+        var listIdsByFolder: [String: String] = [:]
+        for row in folders {
+            let folderLocal = row["local_id"] as? String ?? UUID().uuidString
+            let newId = UUID().uuidString
+            listIdsByFolder[folderLocal] = newId
+            orderedFolderRows.append((row, newId))
+        }
+        let fallbackListId = orderedFolderRows.first?.id ?? UUID().uuidString
+        if orderedFolderRows.isEmpty {
+            listIdsByFolder[""] = fallbackListId
+        }
+        func resolvedListId(_ row: [String: Any?]) -> String {
+            let folderLocal = row["task_folder_local_id"] as? String ?? ""
+            return listIdsByFolder[folderLocal] ?? fallbackListId
+        }
+
+        // 任务按列表分组、旧 position 升序排列，重新生成新的分数排序位，保证导入后顺序一致
+        let orderedTasks = legacyTasks.sorted { a, b in
+            let la = resolvedListId(a)
+            let lb = resolvedListId(b)
+            if la != lb { return la < lb }
+            let pa = a["position"] as? String ?? ""
+            let pb = b["position"] as? String ?? ""
+            if pa != pb { return pa < pb }
+            let ca = a["created_datetime"] as? String ?? ""
+            let cb = b["created_datetime"] as? String ?? ""
+            return ca < cb
+        }
+
+        // 我的一天按日期分组，按旧 committed_order 升序重新生成 my_day_position
+        let committedRows: [(localId: String, day: String, order: String)] = legacyTasks.compactMap { row in
+            guard let localId = row["local_id"] as? String,
+                  let committed = Self.parseLegacyDay(row["committed_date"] as? String) else { return nil }
+            return (localId, DateCodec.day(committed), row["committed_order"] as? String ?? "")
+        }.sorted { a, b in
+            if a.day != b.day { return a.day < b.day }
+            return a.order < b.order
+        }
+        var myDayPositions: [String: String] = [:]
+        var lastMyDayPositionByDay: [String: String] = [:]
+        for item in committedRows {
+            let position = FractionalPosition.between(lastMyDayPositionByDay[item.day], nil)
+            lastMyDayPositionByDay[item.day] = position
+            myDayPositions[item.localId] = position
+        }
+
+        // 步骤按任务分组、旧 position 升序排列
+        let orderedSteps = legacySteps.sorted { a, b in
+            let ta = a["task_local_id"] as? String ?? ""
+            let tb = b["task_local_id"] as? String ?? ""
+            if ta != tb { return ta < tb }
+            let pa = a["position"] as? String ?? ""
+            let pb = b["position"] as? String ?? ""
+            if pa != pb { return pa < pb }
+            let ca = a["created_datetime"] as? String ?? ""
+            let cb = b["created_datetime"] as? String ?? ""
+            return ca < cb
+        }
+
+        emit(0.08, "正在准备导入…", force: true)
 
         // 附件先写入临时暂存目录，事务成功后再整体替换，避免失败时破坏现有附件
         let stagingDir = tmp.appendingPathComponent("staging", isDirectory: true)
@@ -56,45 +135,47 @@ final class LegacyImporter {
             for table in ["task_tags", "tags", "attachments", "steps", "tasks", "lists"] {
                 try db.execute("DELETE FROM \(table);")
             }
-            var listIdsByFolder: [String: String] = [:]
-            for row in folders {
-                let folderLocal = row["local_id"] as? String ?? UUID().uuidString
-                let newId = UUID().uuidString
-                listIdsByFolder[folderLocal] = newId
+
+            var previousListPosition: String?
+            for (index, item) in orderedFolderRows.enumerated() {
+                let row = item.row
                 let created = Self.parseLegacyTimestamp(row["created_datetime"] as? String) ?? now
                 let updated = Self.parseLegacyTimestamp(row["last_modified_date_time"] as? String) ?? created
+                let position = FractionalPosition.between(previousListPosition, nil)
+                previousListPosition = position
                 try db.execute("""
                     INSERT INTO lists(id, name, theme_color, theme_background, position, sort_order, sort_direction,
                     show_completed, is_default, created_at, updated_at, deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL);
-                    """, [newId, row["name"] as? String ?? "列表",
+                    """, [item.id, row["name"] as? String ?? "列表",
                           row["theme_color"] as? String ?? "blue",
                           row["theme_background"] as? String ?? "mountain",
-                          row["position"] as? String ?? FractionalPosition.between(nil, nil),
+                          position,
                           Self.mapSortOrder(row["sorting_order"] as? String).rawValue,
-                          (row["sorting_direction"] as? String)?.uppercased() == "DESCENDING" ? "desc" : "asc",
+                          (row["sorting_direction"] as? String)?.uppercased() == "ASCENDING" ? "asc" : "desc",
                           (row["show_completed_tasks"] as? Int ?? 1),
                           (row["is_default"] as? Int ?? 0),
                           DateCodec.stamp(created), DateCodec.stamp(updated)])
                 report.lists += 1
+                emit(0.10 + 0.08 * Double(index + 1) / Double(max(orderedFolderRows.count, 1)),
+                     "正在导入列表 \(index + 1)/\(orderedFolderRows.count)")
             }
             if report.lists == 0 {
-                let id = UUID().uuidString
+                let position = FractionalPosition.between(nil, nil)
                 try db.execute("""
                     INSERT INTO lists(id, name, theme_color, theme_background, position, sort_order, sort_direction,
                     show_completed, is_default, created_at, updated_at, deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL);
-                    """, [id, "任务", "blue", "mountain", FractionalPosition.between(nil, nil),
+                    """, [fallbackListId, "任务", "blue", "mountain", position,
                           "position", "asc", 1, 1, DateCodec.stamp(now), DateCodec.stamp(now)])
-                listIdsByFolder[""] = id
                 report.lists = 1
+                emit(0.18, "正在导入列表 1/1", force: true)
             }
-            let fallbackListId = listIdsByFolder.values.first ?? ""
 
             var taskIdsByLocal: [String: String] = [:]
             var taskKeysById: [String: [String]] = [:]
-            for row in legacyTasks {
+            var lastTaskPositionByList: [String: String] = [:]
+            for (index, row) in orderedTasks.enumerated() {
                 let localId = row["local_id"] as? String ?? UUID().uuidString
-                let folderLocal = row["task_folder_local_id"] as? String ?? ""
-                let listId = listIdsByFolder[folderLocal] ?? fallbackListId
+                let listId = resolvedListId(row)
                 let taskId = UUID().uuidString
                 taskIdsByLocal[localId] = taskId
                 taskKeysById[taskId] = [localId, row["online_id"] as? String].compactMap { $0 }
@@ -114,6 +195,8 @@ final class LegacyImporter {
                 let myDay = Self.parseLegacyDay(row["committed_date"] as? String).map(DateCodec.day)
                 let created = Self.parseLegacyTimestamp(row["created_datetime"] as? String) ?? now
                 let updated = Self.parseLegacyTimestamp(row["last_modified_date_time"] as? String) ?? created
+                let position = FractionalPosition.between(lastTaskPositionByList[listId], nil)
+                lastTaskPositionByList[listId] = position
                 try db.execute("""
                     INSERT INTO tasks(id, list_id, title, notes, completed_at, due_date, importance, reminder_at,
                     recurrence_type, recurrence_interval, recurrence_interval_type, recurrence_days_of_week,
@@ -124,26 +207,35 @@ final class LegacyImporter {
                           row["importance"] as? Int ?? 0, reminder.map(DateCodec.stamp),
                           recurrence.type.rawValue, recurrence.interval, recurrence.intervalType,
                           recurrence.daysOfWeek.map(String.init).joined(separator: ","),
-                          myDay, row["committed_order"] as? String,
-                          row["position"] as? String ?? FractionalPosition.between(nil, nil),
+                          myDay, myDayPositions[localId], position,
                           "imported", DateCodec.stamp(created), DateCodec.stamp(updated)])
                 try syncTags(taskId: taskId, text: title + "\n" + notes)
                 report.tasks += 1
+                emit(0.18 + 0.44 * Double(index + 1) / Double(max(orderedTasks.count, 1)),
+                     "正在导入任务 \(index + 1)/\(orderedTasks.count)")
             }
 
-            for row in legacySteps {
+            var lastStepPositionByTask: [String: String] = [:]
+            for (index, row) in orderedSteps.enumerated() {
                 guard let taskLocal = row["task_local_id"] as? String,
                       let taskId = taskIdsByLocal[taskLocal] else { continue }
                 let created = Self.parseLegacyTimestamp(row["created_datetime"] as? String) ?? now
+                let position = FractionalPosition.between(lastStepPositionByTask[taskId], nil)
+                lastStepPositionByTask[taskId] = position
                 try db.execute("INSERT INTO steps(id, task_id, title, completed, position, created_at, deleted_at) VALUES(?,?,?,?,?,?,NULL);",
                                [UUID().uuidString, taskId, row["subject"] as? String ?? "",
                                 row["completed"] as? Int ?? 0,
-                                row["position"] as? String ?? FractionalPosition.between(nil, nil),
-                                DateCodec.stamp(created)])
+                                position, DateCodec.stamp(created)])
                 report.steps += 1
+                emit(0.62 + 0.10 * Double(index + 1) / Double(max(orderedSteps.count, 1)),
+                     "正在导入步骤 \(index + 1)/\(orderedSteps.count)")
             }
 
-            for row in legacyLinks {
+            for (index, row) in legacyLinks.enumerated() {
+                defer {
+                    emit(0.72 + 0.20 * Double(index + 1) / Double(max(legacyLinks.count, 1)),
+                         "正在导入附件 \(index + 1)/\(legacyLinks.count)")
+                }
                 guard let taskLocal = row["task_local_id"] as? String,
                       let taskId = taskIdsByLocal[taskLocal] else { continue }
                 let entityType = (row["entity_type"] as? String ?? "").lowercased()
@@ -176,6 +268,7 @@ final class LegacyImporter {
             }
         }
 
+        emit(0.95, "正在写入附件…", force: true)
         // 全量替换附件目录：先删除旧目录，再移入本次导入的暂存结果
         let destAttachments = dataDir.appendingPathComponent("attachments", isDirectory: true)
         let stagedAttachments = stagingDir.appendingPathComponent("attachments", isDirectory: true)
@@ -188,6 +281,7 @@ final class LegacyImporter {
         } else {
             try fm.createDirectory(at: destAttachments, withIntermediateDirectories: true)
         }
+        emit(1.0, "导入完成", force: true)
         return report
     }
 
@@ -232,10 +326,10 @@ final class LegacyImporter {
 
     private static func mapSortOrder(_ raw: String?) -> ListSortOrder {
         switch (raw ?? "").uppercased() {
-        case "IMPORTANCE": return .importance
-        case "DUE_DATE": return .due
-        case "ALPHABETICALLY": return .alpha
-        case "CREATED_DATE": return .created
+        case "IMPORTANCE", "BY_IMPORTANCE": return .importance
+        case "DUE_DATE", "BY_DUE_DATE": return .due
+        case "ALPHABETICALLY", "BY_ALPHABETICALLY": return .alpha
+        case "CREATED_DATE", "BY_CREATION_DATE": return .created
         default: return .position
         }
     }

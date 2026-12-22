@@ -58,6 +58,7 @@ final class AppModel {
     var undo: UndoState?
     var errorMessage: String?
     var importReport: ImportReport?
+    var importProgress: ImportProgress?
     var appearance: String = "system"
 
     init(dataDir: URL? = nil, notificationsEnabled: Bool = true) {
@@ -330,19 +331,50 @@ final class AppModel {
     }
 
     func runLegacyImport(database: URL, attachments: URL?) {
-        guard let env else { return }
-        do {
-            _ = try env.backup.backup(to: backupsDir.appendingPathComponent("pre-import-\(Self.fileStamp(Date())).zip"), db: env.db)
-            let report = try LegacyImporter(db: env.db, dataDir: dataDir)
-                .importLegacy(databasePath: database, attachmentsPath: attachments, now: Date())
-            try env.settings.setString(DateCodec.stamp(Date()), for: SettingsKey.legacyImportDone)
-            importReport = report
-            selection = .myDay
-            selectedTaskId = nil
-            undo = nil
-            reload()
-            Task { await rescheduleNotifications() }
-        } catch { errorMessage = error.localizedDescription }
+        guard let env, importProgress == nil else { return }
+        let now = Date()
+        let backup = env.backup
+        let db = env.db
+        let backupsDir = self.backupsDir
+        let dataDir = self.dataDir
+        importProgress = ImportProgress(message: "正在备份当前数据…", fraction: 0.01)
+        errorMessage = nil
+        Task {
+            let onProgress: (ImportProgress) -> Void = { [weak self] progress in
+                Task { @MainActor [weak self] in
+                    guard let self, let current = self.importProgress,
+                          progress.fraction >= current.fraction else { return }
+                    self.importProgress = progress
+                }
+            }
+            let result: Result<ImportReport, Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    _ = try backup.backup(
+                        to: backupsDir.appendingPathComponent("pre-import-\(AppModel.fileStamp(now)).zip"),
+                        db: db)
+                    let report = try LegacyImporter(db: db, dataDir: dataDir)
+                        .importLegacy(databasePath: database, attachmentsPath: attachments,
+                                      now: now, progress: onProgress)
+                    return .success(report)
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            switch result {
+            case .success(let report):
+                try? env.settings.setString(DateCodec.stamp(Date()), for: SettingsKey.legacyImportDone)
+                importReport = report
+                selection = .myDay
+                selectedTaskId = nil
+                undo = nil
+                importProgress = nil
+                reload()
+                Task { await rescheduleNotifications() }
+            case .failure(let error):
+                importProgress = nil
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     func restoreNow(from url: URL) async {

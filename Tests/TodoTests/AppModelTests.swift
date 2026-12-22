@@ -137,4 +137,17 @@ final class AppModelTests: XCTestCase {
         model.select(.list(list.id))
         XCTAssertEqual(model.tasks.map(\.title), ["已有任务"])
     }
+
+    func testAddTaskAtTopForDescendingPositionList() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(dataDir: dir, notificationsEnabled: false)
+        await model.start()
+        let list = try XCTUnwrap(model.lists.first)
+        model.select(.list(list.id))
+        model.updateList(id: list.id) { $0.sortDirection = .desc }
+        model.addTask(title: "第一个")
+        model.addTask(title: "第二个")
+        XCTAssertEqual(model.tasks.map(\.title), ["第二个", "第一个"])
+    }
 }

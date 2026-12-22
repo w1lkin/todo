@@ -63,6 +63,11 @@ struct SettingsView: View {
                         database: URL(fileURLWithPath: legacyDB),
                         attachments: URL(fileURLWithPath: legacyAttachments))
                 }
+                .disabled(model.importProgress != nil)
+                if let progress = model.importProgress {
+                    ImportProgressView(progress: progress)
+                        .padding(.vertical, 4)
+                }
                 if let report = model.importReport {
                     Text("列表 \(report.lists) · 任务 \(report.tasks) · 步骤 \(report.steps) · 附件 \(report.attachments)（链接 \(report.linksOnly)）")
                         .font(.callout)
@@ -81,6 +86,7 @@ struct SettingsView: View {
                         model.backupNow(to: url)
                     }
                 }
+                .disabled(model.importProgress != nil)
                 Button("从备份还原…") {
                     let panel = NSOpenPanel()
                     panel.allowedContentTypes = [.zip]
@@ -89,6 +95,7 @@ struct SettingsView: View {
                         restoreCandidate = panel.url
                     }
                 }
+                .disabled(model.importProgress != nil)
                 Button("打开数据目录") { model.openDataDir() }
             }
         }

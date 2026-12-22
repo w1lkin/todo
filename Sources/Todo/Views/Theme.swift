@@ -71,6 +71,27 @@ extension ListSortOrder {
     }
 }
 
+struct ImportProgressView: View {
+    let progress: ImportProgress
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(progress.message)
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(Int((min(max(progress.fraction, 0), 1) * 100).rounded()))%")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            ProgressView(value: min(max(progress.fraction, 0), 1), total: 1)
+                .progressViewStyle(.linear)
+        }
+    }
+}
+
 struct EmptyStateView: View {
     let icon: String
     let title: String
