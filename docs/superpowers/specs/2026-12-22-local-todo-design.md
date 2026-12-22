@@ -1,9 +1,9 @@
-# LocalTodo：本地待办应用设计（参考 Microsoft To Do）
+# Todo：本地待办应用设计（参考 Microsoft To Do）
 
 - 日期：2026-12-22
 - 状态：设计已确认，待制定实施计划
 - 背景：Microsoft To Do 将于 2027 年 6 月下线，应用市场缺少可接受的替代品。自研一个 macOS 本地待办应用，不登录、数据全本地，功能对齐 Microsoft To Do，界面按 macOS 原生风格重做。
-- 工作名：`LocalTodo`（后续可改名）
+- 应用名：`Todo`（菜单栏与窗口显示名，可随时调整）
 
 ## 1. 目标与范围
 
@@ -40,7 +40,7 @@
   - `Store`：`SQLiteDB` 封装、`Schema` 版本迁移、各 Repository（所有 SQL 只出现在此层）
   - `Services`：`NotificationService`、`RecurrenceService`、`AttachmentStore`、`LegacyImporter`、`BackupService`、`SearchService`
   - `Views` + `AppModel`（`@Observable`）：界面与状态，不直接访问 SQL
-- 数据目录：`~/Library/Application Support/LocalTodo/`
+- 数据目录：`~/Library/Application Support/Todo/`
   - `todo.sqlite`（主库）
   - `attachments/<uuid>/<原文件名>`（附件副本）
   - `backups/`（自动/手动备份）
@@ -203,10 +203,10 @@
 ## 7. 工程、打包与验证
 
 ### 7.1 工程结构
-- `Package.swift`（可执行产物 `LocalTodo`，macOS 14+）
-- `Sources/LocalTodo/`：`App/`、`Models/`、`Store/`、`Services/`、`Views/`
-- `Tests/LocalTodoTests/`：核心逻辑与存储测试
-- `scripts/build-app.sh`：`swift build -c release` → 组装 `LocalTodo.app`（Info.plist：bundle id `local.welkin.localtodo`、`NSPrincipalClass=NSApplication`、通知用途描述）→ `codesign --force --deep --sign -`（ad-hoc）→ 复制到目标位置
+- `Package.swift`（可执行产物 `Todo`，macOS 14+）
+- `Sources/Todo/`：`App/`、`Models/`、`Store/`、`Services/`、`Views/`
+- `Tests/TodoTests/`：核心逻辑与存储测试
+- `scripts/build-app.sh`：`swift build -c release` → 组装 `Todo.app`（Info.plist：bundle id `local.welkin.todo`、`NSPrincipalClass=NSApplication`、通知用途描述）→ `codesign --force --deep --sign -`（ad-hoc）→ 复制到目标位置
 - 开发时可用 Xcode 打开 `Package.swift`（Preview、LLDB、Instruments）；无 Xcode 时命令行亦可构建
 
 ### 7.2 自动化测试
