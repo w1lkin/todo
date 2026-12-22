@@ -26,9 +26,21 @@ extension AppModel {
             } else if selection == .myDay {
                 addToMyDay = true
             }
+            let topPosition = try env.tasks.incompleteTasks(inList: targetListId).first?.position
+            var created: [TaskItem] = []
             for line in trimmed.split(whereSeparator: \.isNewline).map(String.init) where !line.isEmpty {
-                let task = try env.tasks.create(title: line, listId: targetListId)
-                if addToMyDay { try env.tasks.setMyDay(id: task.id, day: DateCodec.day(Date())) }
+                var task = try env.tasks.create(title: line, listId: targetListId)
+                if addToMyDay {
+                    try env.tasks.setMyDay(id: task.id, day: DateCodec.day(Date()))
+                    task = try env.tasks.find(id: task.id) ?? task
+                }
+                created.append(task)
+            }
+            var nextTop = topPosition
+            for var task in created.reversed() {
+                task.position = FractionalPosition.between(nil, nextTop)
+                try env.tasks.update(task)
+                nextTop = task.position
             }
             reload()
             Task { await rescheduleNotifications() }
@@ -153,6 +165,20 @@ extension AppModel {
         let ids = Array(checkedIds)
         checkedIds.removeAll()
         for id in ids { toggleMyDay(taskId: id) }
+    }
+
+    func moveTask(taskId: String, toListId: String) {
+        guard let env, !taskId.isEmpty,
+              var task = try? env.tasks.find(id: taskId), task.listId != toListId else { return }
+        do {
+            let last = try env.tasks.incompleteTasks(inList: toListId).last?.position
+            task.listId = toListId
+            task.position = FractionalPosition.between(last, nil)
+            task.myDayDate = nil
+            task.myDayPosition = nil
+            try env.tasks.update(task)
+            reload()
+        } catch { errorMessage = error.localizedDescription }
     }
 
     func batchMove(toListId: String) {

@@ -7,34 +7,40 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             SidebarView()
-                .frame(minWidth: 220)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } content: {
             TaskAreaView()
-                .frame(minWidth: 430, maxWidth: .infinity, maxHeight: .infinity)
+                .navigationSplitViewColumnWidth(min: 430, ideal: 520)
                 .overlay(alignment: .bottom) {
                     if let undo = model.undo {
-                        HStack {
+                        HStack(spacing: 12) {
+                            Image(systemName: "trash")
+                                .foregroundStyle(.secondary)
                             Text(undo.label)
                             Spacer()
                             Button("撤销") { model.undoDelete() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
                         }
-                        .padding(10)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                        .padding(10)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                        .padding(12)
                     }
                 }
         } detail: {
             if showDetail {
                 if model.detailTask != nil {
                     TaskDetailView()
-                        .frame(minWidth: 280)
+                        .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 440)
                 } else {
-                    Text("选择任务查看详情")
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+                    EmptyStateView(icon: "sidebar.right", title: "选择任务查看详情", subtitle: "点击左侧任务可编辑步骤、备注与附件")
+                        .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 440)
                 }
             }
         }
+        .navigationSplitViewStyle(.balanced)
         .preferredColorScheme(colorScheme)
         .onReceive(NotificationCenter.default.publisher(for: .toggleDetailPane)) { _ in
             showDetail.toggle()

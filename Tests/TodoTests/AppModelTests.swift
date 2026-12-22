@@ -112,4 +112,26 @@ final class AppModelTests: XCTestCase {
         model.removeAttachment(id: stored.id)
         XCTAssertTrue(model.attachments.isEmpty)
     }
+
+    func testNewTaskAtTopAndMoveTaskBetweenLists() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(dataDir: dir, notificationsEnabled: false)
+        await model.start()
+        let list = try XCTUnwrap(model.lists.first)
+        model.select(.list(list.id))
+        model.addTask(title: "已有任务")
+        model.addTask(title: "最新任务")
+        XCTAssertEqual(model.tasks.map(\.title), ["最新任务", "已有任务"])
+
+        let latestId = try XCTUnwrap(model.tasks.first?.id)
+        model.createList(name: "工作")
+        let work = try XCTUnwrap(model.lists.first { $0.name == "工作" })
+        XCTAssertEqual(model.selection, .list(work.id))
+        model.moveTask(taskId: latestId, toListId: work.id)
+        XCTAssertEqual(model.tasks.map(\.title), ["最新任务"])
+
+        model.select(.list(list.id))
+        XCTAssertEqual(model.tasks.map(\.title), ["已有任务"])
+    }
 }
