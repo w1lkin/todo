@@ -22,8 +22,8 @@ final class SettingsRepository {
         try db.execute("DELETE FROM settings WHERE key = ?;", [key])
     }
 
-    func int(for key: String) throws -> Int? { string(for: key).flatMap(Int.init) }
+    func int(for key: String) throws -> Int? { try string(for: key).flatMap(Int.init) }
     func setInt(_ value: Int, for key: String) throws { try setString(String(value), for: key) }
-    func date(for key: String) throws -> Date? { string(for: key).flatMap(DateCodec.date(fromStamp:)) }
+    func date(for key: String) throws -> Date? { try string(for: key).flatMap(DateCodec.date(fromStamp:)) }
     func setDate(_ value: Date, for key: String) throws { try setString(DateCodec.stamp(value), for: key) }
 }
