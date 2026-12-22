@@ -25,24 +25,6 @@ extension Color {
 }
 
 enum ThemeColors {
-    static let listThemes = ["blue", "green", "purple", "red", "orange", "yellow", "teal", "pink", "brown", "gray"]
-
-    static func displayName(_ name: String) -> String {
-        switch name {
-        case "blue": return "蓝色"
-        case "green": return "绿色"
-        case "purple": return "紫色"
-        case "red": return "红色"
-        case "orange": return "橙色"
-        case "yellow": return "黄色"
-        case "teal": return "青色"
-        case "pink": return "粉色"
-        case "brown": return "棕色"
-        case "gray": return "灰色"
-        default: return "蓝色"
-        }
-    }
-
     static func icon(for name: String) -> String {
         switch name {
         case "green": return "✅"

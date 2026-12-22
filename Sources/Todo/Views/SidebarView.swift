@@ -286,16 +286,6 @@ struct SidebarView: View {
     @ViewBuilder
     private func listMenu(_ list: TaskList) -> some View {
         Button("重命名") { beginRename(list) }
-        Menu("图标与颜色") {
-            ForEach(ThemeColors.listThemes, id: \.self) { color in
-                Button {
-                    model.updateList(id: list.id) { $0.themeColor = color }
-                } label: {
-                    Label("\(ThemeColors.icon(for: color)) \(ThemeColors.displayName(color))",
-                          systemImage: list.themeColor == color ? "checkmark.circle.fill" : "circle")
-                }
-            }
-        }
         Menu("移动到分组") {
             Button("无分组") { model.setListGroup(listId: list.id, groupId: nil) }
                 .disabled(list.groupId == nil)
