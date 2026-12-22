@@ -75,4 +75,41 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.completedTasks.count, 1)
         XCTAssertNil(model.undo)
     }
+
+    func testStepsAndAttachmentsThroughModel() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(dataDir: dir, notificationsEnabled: false)
+        await model.start()
+        let list = try XCTUnwrap(model.lists.first)
+        model.select(.list(list.id))
+        model.addTask(title: "写方案")
+        let task = try XCTUnwrap(model.tasks.first)
+        model.selectedTaskId = task.id
+        model.loadDetail()
+
+        model.addStep(title: "步骤一")
+        XCTAssertEqual(model.steps.map(\.title), ["步骤一"])
+        model.addStep(title: "步骤二")
+        let stepOne = try XCTUnwrap(model.steps.first)
+        model.toggleStep(id: stepOne.id, completed: true)
+        XCTAssertEqual(model.steps.first?.completed, true)
+        model.reorderSteps(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+        XCTAssertEqual(model.steps.map(\.title), ["步骤二", "步骤一"])
+        model.renameStep(id: stepOne.id, title: "步骤一改")
+        XCTAssertTrue(model.steps.contains { $0.title == "步骤一改" })
+        model.deleteStep(id: stepOne.id)
+        XCTAssertEqual(model.steps.count, 1)
+
+        let file = dir.appendingPathComponent("attachment.txt")
+        try "abc".write(to: file, atomically: true, encoding: .utf8)
+        model.addAttachmentFiles([file])
+        XCTAssertEqual(model.attachments.count, 1)
+        XCTAssertEqual(model.attachments.first?.displayName, "attachment.txt")
+        let stored = try XCTUnwrap(model.attachments.first)
+        let storedURL = try XCTUnwrap(model.env?.store.absoluteURL(forStoredPath: stored.storedPath))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: storedURL.path))
+        model.removeAttachment(id: stored.id)
+        XCTAssertTrue(model.attachments.isEmpty)
+    }
 }
