@@ -2,23 +2,43 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    @State private var showDetail = true
 
     var body: some View {
         NavigationSplitView {
             SidebarView()
                 .frame(minWidth: 220)
         } content: {
-            VStack(spacing: 8) {
-                Text(currentTitle).font(.title2).bold()
-                Text("选择或新建任务").foregroundStyle(.secondary)
-            }
-            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+            TaskAreaView()
+                .frame(minWidth: 430, maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    if let undo = model.undo {
+                        HStack {
+                            Text(undo.label)
+                            Spacer()
+                            Button("撤销") { model.undoDelete() }
+                        }
+                        .padding(10)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(10)
+                    }
+                }
         } detail: {
-            Text("选择任务查看详情")
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+            if showDetail {
+                if model.detailTask != nil {
+                    TaskDetailView()
+                        .frame(minWidth: 280)
+                } else {
+                    Text("选择任务查看详情")
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         }
         .preferredColorScheme(colorScheme)
+        .onReceive(NotificationCenter.default.publisher(for: .toggleDetailPane)) { _ in
+            showDetail.toggle()
+        }
         .alert("出错了", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }
@@ -26,17 +46,6 @@ struct ContentView: View {
             Button("好") { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
-        }
-    }
-
-    private var currentTitle: String {
-        switch model.selection {
-        case .myDay: return "我的一天"
-        case .important: return "重要"
-        case .planned: return "计划"
-        case .all: return "所有"
-        case .completed: return "已完成"
-        case .list(let id): return model.lists.first { $0.id == id }?.name ?? "列表"
         }
     }
 

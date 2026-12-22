@@ -44,4 +44,35 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.errorMessage)
         XCTAssertTrue(FileManager.default.fileExists(atPath: archive.path))
     }
+
+    func testAddTaskToggleRecurringDeleteAndUndo() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(dataDir: dir, notificationsEnabled: false)
+        await model.start()
+        let list = try XCTUnwrap(model.lists.first)
+        model.select(.list(list.id))
+        model.addTask(title: "买牛奶\n买面包")
+        XCTAssertEqual(model.tasks.map(\.title), ["买牛奶", "买面包"])
+
+        let env = try XCTUnwrap(model.env)
+        let first = try XCTUnwrap(model.tasks.first)
+        var recurring = try XCTUnwrap(try env.tasks.find(id: first.id))
+        recurring.dueDate = DateCodec.startOfDay(Date())
+        recurring.recurrence = Recurrence(type: .daily, interval: 1)
+        try env.tasks.update(recurring)
+        model.reload()
+
+        model.toggleCompleted(taskId: first.id)
+        XCTAssertEqual(model.tasks.count, 2)
+        XCTAssertTrue(model.tasks.contains { $0.source == "recurrence" && $0.title == "买牛奶" })
+        XCTAssertEqual(model.completedTasks.count, 1)
+
+        model.deleteTask(taskId: first.id)
+        XCTAssertEqual(model.completedTasks.count, 0)
+        XCTAssertNotNil(model.undo)
+        model.undoDelete()
+        XCTAssertEqual(model.completedTasks.count, 1)
+        XCTAssertNil(model.undo)
+    }
 }
