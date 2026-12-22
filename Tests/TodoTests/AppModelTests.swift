@@ -123,6 +123,7 @@ final class AppModelTests: XCTestCase {
         model.addTask(title: "已有任务")
         model.addTask(title: "最新任务")
         XCTAssertEqual(model.tasks.map(\.title), ["最新任务", "已有任务"])
+        XCTAssertEqual(model.listCounts[list.id], 2)
 
         let latestId = try XCTUnwrap(model.tasks.first?.id)
         model.createList(name: "工作")
@@ -130,6 +131,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.selection, .list(work.id))
         model.moveTask(taskId: latestId, toListId: work.id)
         XCTAssertEqual(model.tasks.map(\.title), ["最新任务"])
+        XCTAssertEqual(model.listCounts[work.id], 1)
+        XCTAssertEqual(model.listCounts[list.id], 1)
 
         model.select(.list(list.id))
         XCTAssertEqual(model.tasks.map(\.title), ["已有任务"])

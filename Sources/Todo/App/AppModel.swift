@@ -38,6 +38,7 @@ final class AppModel {
     var env: AppEnvironment?
 
     var lists: [TaskList] = []
+    var listCounts: [String: Int] = [:]
     var selection: SidebarSelection = .myDay
     var tasks: [TaskItem] = []
     var completedTasks: [TaskItem] = []
@@ -132,6 +133,7 @@ final class AppModel {
         guard let env else { return }
         do {
             lists = try env.lists.all()
+            listCounts = (try? env.tasks.incompleteCounts()) ?? [:]
             allTags = try env.tasks.allTagNames()
             let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             searched = !trimmed.isEmpty || tagFilter != nil

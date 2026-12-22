@@ -42,25 +42,53 @@ enum ThemeColors {
         default: return "蓝色"
         }
     }
+
+    static func icon(for name: String) -> String {
+        switch name {
+        case "green": return "✅"
+        case "purple": return "🎬"
+        case "red": return "📕"
+        case "orange": return "📦"
+        case "yellow": return "🔆"
+        case "teal": return "🌐"
+        case "pink": return "🛍️"
+        case "brown": return "💼"
+        case "gray": return "⚙️"
+        default: return "📋"
+        }
+    }
+}
+
+extension ListSortOrder {
+    var sortTitle: String {
+        switch self {
+        case .position: return "自定义顺序"
+        case .created: return "创建日期"
+        case .due: return "截止日期"
+        case .importance: return "重要性"
+        case .alpha: return "字母顺序"
+        }
+    }
 }
 
 struct EmptyStateView: View {
     let icon: String
     let title: String
     var subtitle: String?
+    var onDark: Bool = false
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 32, weight: .light))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 38, weight: .light))
+                .foregroundStyle(onDark ? Color.white.opacity(0.7) : Color.secondary.opacity(0.6))
             Text(title)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(onDark ? Color.white.opacity(0.9) : Color.secondary)
             if let subtitle {
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(onDark ? Color.white.opacity(0.65) : Color.secondary.opacity(0.75))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

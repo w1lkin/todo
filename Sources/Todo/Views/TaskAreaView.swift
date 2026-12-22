@@ -5,56 +5,100 @@ struct TaskAreaView: View {
     @State private var newTaskTitle = ""
     @FocusState private var addFocused: Bool
 
+    private var isThemedList: Bool {
+        if model.searched { return false }
+        if case .list = model.selection { return true }
+        return false
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            if model.searched {
-                SearchResultsView()
+        ZStack {
+            if isThemedList {
+                ListBackgroundView()
             } else {
-                if showsAddField { addField }
-                switch model.selection {
-                case .planned:
-                    PlannedListView()
-                case .myDay:
-                    MyDaySuggestionsView()
-                    TaskListView()
-                case .completed:
-                    CompletedGroupedView()
-                default:
-                    TaskListView()
+                Color(nsColor: .windowBackgroundColor)
+                    .ignoresSafeArea()
+            }
+            VStack(spacing: 0) {
+                if model.searched {
+                    header
+                    SearchResultsView()
+                } else {
+                    header
+                    switch model.selection {
+                    case .planned:
+                        PlannedListView()
+                    case .myDay:
+                        MyDaySuggestionsView()
+                        TaskListView()
+                    case .completed:
+                        CompletedGroupedView()
+                    default:
+                        TaskListView()
+                    }
+                    BatchToolbar()
+                    if showsAddField { addField }
                 }
-                BatchToolbar()
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: .focusQuickAdd)) { _ in focusQuickAdd() }
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(title)
-                .font(.system(size: 24, weight: .bold))
-                .lineLimit(1)
-            Spacer()
-            if case .list(let id) = model.selection,
-               let list = model.lists.first(where: { $0.id == id }) {
-                listMenu(list)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                if let icon = headerIcon {
+                    Text(icon)
+                        .font(.system(size: 22))
+                }
+                Text(title)
+                    .font(.system(size: 25, weight: .bold))
+                    .foregroundStyle(isThemedList ? Color.white : Color.primary)
+                    .shadow(color: isThemedList ? .black.opacity(0.25) : .clear, radius: 2, y: 1)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let list = listForSelection {
+                    headerMenu(list)
+                }
+            }
+            if let list = listForSelection, list.sortOrder != .position {
+                sortChip(list)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 18)
+        .padding(.top, 32)
+        .padding(.bottom, 10)
     }
 
-    @ViewBuilder
-    private func listMenu(_ list: TaskList) -> some View {
+    private var listForSelection: TaskList? {
+        if case .list(let id) = model.selection {
+            return model.lists.first { $0.id == id }
+        }
+        return nil
+    }
+
+    private var headerIcon: String? {
+        if let list = listForSelection {
+            return ThemeColors.icon(for: list.themeColor)
+        }
+        switch model.selection {
+        case .myDay: return nil
+        case .important: return nil
+        case .planned: return nil
+        case .all: return nil
+        case .completed: return nil
+        case .list: return nil
+        }
+    }
+
+    private func headerMenu(_ list: TaskList) -> some View {
         Menu {
             Picker("排序方式", selection: Binding(
                 get: { list.sortOrder },
                 set: { newOrder in model.updateList(id: list.id) { $0.sortOrder = newOrder } }
             )) {
                 ForEach(ListSortOrder.allCases) { order in
-                    Text(order.label).tag(order)
+                    Text(order.sortTitle).tag(order)
                 }
             }
             Picker("排序方向", selection: Binding(
@@ -69,14 +113,65 @@ struct TaskAreaView: View {
                 model.updateList(id: list.id) { $0.showCompleted.toggle() }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
-                .font(.system(size: 16))
-                .foregroundStyle(.secondary)
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(isThemedList ? Color.white : Color.secondary)
+                .frame(width: 32, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(isThemedList ? Color.black.opacity(0.38) : Color.primary.opacity(0.06))
+                )
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("列表选项")
+    }
+
+    private func sortChip(_ list: TaskList) -> some View {
+        HStack(spacing: 6) {
+            Menu {
+                ForEach(ListSortOrder.allCases) { order in
+                    Button {
+                        model.updateList(id: list.id) { $0.sortOrder = order }
+                    } label: {
+                        Label(order.sortTitle, systemImage: list.sortOrder == order ? "checkmark" : "")
+                    }
+                }
+                Divider()
+                Button("升序") { model.updateList(id: list.id) { $0.sortDirection = .asc } }
+                Button("降序") { model.updateList(id: list.id) { $0.sortDirection = .desc } }
+            } label: {
+                HStack(spacing: 5) {
+                    Text("按\(list.sortOrder.sortTitle)排列")
+                        .font(.system(size: 12, weight: .medium))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.36)))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+
+            Button {
+                model.updateList(id: list.id) {
+                    $0.sortOrder = .position
+                    $0.sortDirection = .asc
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Color.black.opacity(0.36)))
+            }
+            .buttonStyle(.plain)
+            .help("恢复自定义顺序")
+        }
     }
 
     private var title: String {
@@ -92,6 +187,7 @@ struct TaskAreaView: View {
     }
 
     private var showsAddField: Bool {
+        if model.searched { return false }
         switch model.selection {
         case .planned, .completed: return false
         default: return true
@@ -99,26 +195,33 @@ struct TaskAreaView: View {
     }
 
     private var addField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "plus.circle.fill")
-                .font(.system(size: 17))
-                .foregroundStyle(Color.accentColor)
-            TextField("添加任务", text: $newTaskTitle)
+        HStack(spacing: 10) {
+            Image(systemName: "plus")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(isThemedList ? Color.white : Color.secondary)
+            TextField("", text: $newTaskTitle, prompt: Text("添加任务")
+                .foregroundStyle(isThemedList ? Color.white.opacity(0.85) : Color.secondary))
                 .textFieldStyle(.plain)
-                .font(.body)
+                .font(.system(size: 14))
+                .foregroundStyle(isThemedList ? Color.white : Color.primary)
                 .focused($addFocused)
                 .onSubmit(submit)
             if !newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("添加", action: submit)
-                    .buttonStyle(.borderless)
-                    .font(.callout)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isThemedList ? Color.white : Color.accentColor)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
         .padding(.horizontal, 14)
-        .padding(.bottom, 8)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: isThemedList ? 4 : 8)
+                .fill(isThemedList ? Color.black.opacity(0.40) : Color.primary.opacity(0.05))
+        )
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, isThemedList ? 14 : 10)
     }
 
     private func focusQuickAdd() {
@@ -143,36 +246,23 @@ struct TaskListView: View {
     @Environment(AppModel.self) private var model
     @State private var showCompletedSection = true
 
-    private var selectionBinding: Binding<Set<String>> {
-        Binding(get: { model.checkedIds }, set: { newValue in
-            model.checkedIds = newValue
-            if newValue.count == 1, let id = newValue.first {
-                model.selectedTaskId = id
-                model.loadDetail()
-            } else if newValue.isEmpty {
-                model.selectedTaskId = nil
-                model.loadDetail()
-            }
-        })
+    private var isThemedList: Bool {
+        if model.searched { return false }
+        if case .list = model.selection { return true }
+        return false
     }
 
     var body: some View {
-        List(selection: selectionBinding) {
+        List {
             ForEach(model.tasks) { task in
-                TaskRowView(task: task, showsListName: showsListName)
-                    .tag(task.id)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10))
+                row(task)
             }
             .onMove { from, to in model.moveTasks(fromOffsets: from, toOffset: to) }
             if !model.completedTasks.isEmpty {
                 Section {
                     if showCompletedSection {
                         ForEach(model.completedTasks) { task in
-                            TaskRowView(task: task, showsListName: showsListName)
-                                .tag(task.id)
-                                .listRowSeparator(.hidden)
-                                .listRowInsets(EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10))
+                            row(task)
                         }
                     }
                 } header: {
@@ -189,18 +279,27 @@ struct TaskListView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isThemedList ? Color.white.opacity(0.88) : Color.secondary)
                 }
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .overlay {
             if model.tasks.isEmpty && model.completedTasks.isEmpty {
                 EmptyStateView(icon: "checklist",
                                title: "暂无任务",
-                               subtitle: canAddHere ? "在上方输入内容开始添加" : nil)
+                               subtitle: canAddHere ? "在下方输入内容开始添加" : nil,
+                               onDark: isThemedList)
             }
         }
+    }
+
+    private func row(_ task: TaskItem) -> some View {
+        TaskRowView(task: task, showsListName: showsListName)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
     }
 
     private var showsListName: Bool {
@@ -222,17 +321,18 @@ struct TaskRowView: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
     var showsListName: Bool = false
-    var selectsOnTap: Bool = false
     @State private var editing = false
     @State private var draft = ""
     @FocusState private var focused: Bool
+
+    private var isSelected: Bool { model.selectedTaskId == task.id }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Button { model.toggleCompleted(taskId: task.id) } label: {
                 Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(task.isCompleted ? Color.accentColor : Color.secondary)
-                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(task.isCompleted ? Color.accentColor : Color.secondary.opacity(0.75))
+                    .font(.system(size: 19, weight: .regular))
             }
             .buttonStyle(.plain)
             .help(task.isCompleted ? "取消完成" : "完成")
@@ -241,13 +341,13 @@ struct TaskRowView: View {
                 if editing {
                     TextField("标题", text: $draft)
                         .textFieldStyle(.plain)
-                        .font(.body)
+                        .font(.system(size: 14))
                         .focused($focused)
                         .onSubmit(commit)
                         .onExitCommand { editing = false }
                 } else {
                     Text(task.title.isEmpty ? "未命名任务" : task.title)
-                        .font(.body)
+                        .font(.system(size: 14))
                         .strikethrough(task.isCompleted)
                         .foregroundStyle(task.isCompleted ? .secondary : .primary)
                         .lineLimit(3)
@@ -258,20 +358,27 @@ struct TaskRowView: View {
             Spacer(minLength: 4)
             Button { model.updateTaskImportance(taskId: task.id) } label: {
                 Image(systemName: task.isImportant ? "star.fill" : "star")
-                    .font(.system(size: 14))
+                    .font(.system(size: 15))
                     .foregroundStyle(task.isImportant ? Color.todoTheme("yellow") : Color.secondary.opacity(0.55))
             }
             .buttonStyle(.plain)
             .help(task.isImportant ? "取消重要" : "标记重要")
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 4)
+        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(isSelected ? Color.accentColor.opacity(0.55) : Color.black.opacity(0.05),
+                        lineWidth: isSelected ? 1.5 : 1)
+        )
+        .shadow(color: .black.opacity(0.05), radius: 1, y: 0.5)
         .contentShape(Rectangle())
         .onTapGesture {
-            if selectsOnTap {
-                model.selectedTaskId = task.id
-                model.loadDetail()
-            }
+            model.handleTaskTap(taskId: task.id)
         }
         .contextMenu {
             Button(task.isCompleted ? "取消完成" : "完成") { model.toggleCompleted(taskId: task.id) }
@@ -403,8 +510,10 @@ struct BatchToolbar: View {
             .controlSize(.small)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(.bar)
+            .background(.regularMaterial)
             .overlay(alignment: .top) { Divider() }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 4)
         }
     }
 }
@@ -422,10 +531,8 @@ struct MyDaySuggestionsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
                             .font(.system(size: 10, weight: .semibold))
-                        Image(systemName: "sun.max.fill")
-                            .foregroundStyle(Color.todoTheme("orange"))
                         Text("建议任务")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                         Text("\(model.suggestions.count)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -460,12 +567,12 @@ struct MyDaySuggestionsView: View {
                                         .foregroundStyle(Color.todoTheme("yellow"))
                                 }
                             }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 5)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                model.selectedTaskId = task.id
-                                model.loadDetail()
+                                model.handleTaskTap(taskId: task.id)
                             }
                         }
                     }
@@ -485,9 +592,10 @@ struct PlannedListView: View {
             ForEach(model.plannedGroups, id: \.title) { group in
                 Section {
                     ForEach(group.tasks) { task in
-                        TaskRowView(task: task, showsListName: true, selectsOnTap: true)
+                        TaskRowView(task: task, showsListName: true)
                             .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10))
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
                     }
                 } header: {
                     HStack {
@@ -501,6 +609,7 @@ struct PlannedListView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .overlay {
             if model.plannedGroups.isEmpty {
                 EmptyStateView(icon: "calendar", title: "没有已计划的任务", subtitle: "为任务设置截止日期或提醒后会显示在这里")
@@ -519,15 +628,15 @@ struct CompletedGroupedView: View {
                 if let items = grouped[list.id], !items.isEmpty {
                     Section {
                         ForEach(items) { task in
-                            TaskRowView(task: task, showsListName: false, selectsOnTap: true)
+                            TaskRowView(task: task, showsListName: false)
                                 .listRowSeparator(.hidden)
-                                .listRowInsets(EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10))
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
                         }
                     } header: {
                         HStack(spacing: 6) {
-                            Image(systemName: "circle.fill")
-                                .font(.system(size: 8))
-                                .foregroundStyle(Color.todoTheme(list.themeColor))
+                            Text(ThemeColors.icon(for: list.themeColor))
+                                .font(.system(size: 12))
                             Text(list.name)
                             Spacer()
                             Text("\(items.count)")
@@ -539,6 +648,7 @@ struct CompletedGroupedView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .overlay {
             if model.completedTasks.isEmpty {
                 EmptyStateView(icon: "checkmark.circle", title: "暂无已完成任务")
@@ -582,15 +692,15 @@ struct SearchResultsView: View {
                     if let items = grouped[list.id], !items.isEmpty {
                         Section {
                             ForEach(items) { task in
-                                TaskRowView(task: task, showsListName: false, selectsOnTap: true)
+                                TaskRowView(task: task, showsListName: false)
                                     .listRowSeparator(.hidden)
-                                    .listRowInsets(EdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10))
+                                    .listRowBackground(Color.clear)
+                                    .listRowInsets(EdgeInsets(top: 2, leading: 14, bottom: 2, trailing: 14))
                             }
                         } header: {
                             HStack(spacing: 6) {
-                                Image(systemName: "circle.fill")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(Color.todoTheme(list.themeColor))
+                                Text(ThemeColors.icon(for: list.themeColor))
+                                    .font(.system(size: 12))
                                 Text(list.name)
                                 Spacer()
                                 Text("\(items.count)")
@@ -602,6 +712,7 @@ struct SearchResultsView: View {
                 }
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .overlay {
                 if model.searchResults.isEmpty {
                     EmptyStateView(icon: "magnifyingglass", title: "没有匹配的任务", subtitle: "试试其他关键词或标签")

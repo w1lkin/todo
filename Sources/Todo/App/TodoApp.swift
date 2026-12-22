@@ -12,6 +12,7 @@ struct TodoApp: App {
                 .frame(minWidth: 900, minHeight: 560)
                 .task { await model.start() }
         }
+        .windowStyle(.hiddenTitleBar)
         .commands {
             AppCommands(model: model)
         }

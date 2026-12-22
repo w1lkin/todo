@@ -135,6 +135,17 @@ extension TaskRepository {
         return try queryItems(sql, params)
     }
 
+    func incompleteCounts() throws -> [String: Int] {
+        let rows = try db.query("SELECT list_id, COUNT(*) AS c FROM tasks WHERE deleted_at IS NULL AND completed_at IS NULL GROUP BY list_id;")
+        var result: [String: Int] = [:]
+        for row in rows {
+            if let id = row["list_id"] as? String, let count = row["c"] as? Int {
+                result[id] = count
+            }
+        }
+        return result
+    }
+
     func allTagNames() throws -> [String] {
         try db.query("SELECT name FROM tags ORDER BY name;").compactMap { $0["name"] as? String }
     }

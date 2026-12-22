@@ -26,19 +26,25 @@ struct ContentView: View {
                         .padding(.vertical, 9)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
                         .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-                        .padding(12)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 76)
                     }
                 }
         } detail: {
-            if showDetail {
-                if model.detailTask != nil {
-                    TaskDetailView()
-                        .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 440)
-                } else {
-                    EmptyStateView(icon: "sidebar.right", title: "选择任务查看详情", subtitle: "点击左侧任务可编辑步骤、备注与附件")
-                        .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 440)
+            ZStack {
+                Color(nsColor: .windowBackgroundColor)
+                    .ignoresSafeArea()
+                if showDetail {
+                    if model.detailTask != nil {
+                        TaskDetailView()
+                    } else {
+                        EmptyStateView(icon: "sidebar.right",
+                                       title: "选择任务查看详情",
+                                       subtitle: "点击任务可编辑步骤、备注与附件")
+                    }
                 }
             }
+            .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 440)
         }
         .navigationSplitViewStyle(.balanced)
         .preferredColorScheme(colorScheme)

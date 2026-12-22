@@ -15,19 +15,23 @@ struct SidebarView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
+            accountRow
             searchBar
             List(selection: Binding(
                 get: { Optional(model.selection) },
                 set: { if let value = $0 { model.select(value) } }
             )) {
-                Section("智能列表") {
-                    smartRow("我的一天", icon: "sun.max.fill", color: .todoTheme("orange"), selection: .myDay)
-                    smartRow("重要", icon: "star.fill", color: Color(red: 0.95, green: 0.42, blue: 0.24), selection: .important)
-                    smartRow("计划", icon: "calendar", color: .todoTheme("blue"), selection: .planned)
-                    smartRow("所有", icon: "tray.full.fill", color: .todoTheme("teal"), selection: .all)
-                    smartRow("已完成", icon: "checkmark.circle.fill", color: .todoTheme("green"), selection: .completed)
+                Section {
+                    smartRow("我的一天", icon: "sun.max", selection: .myDay)
+                    smartRow("重要", icon: "star", selection: .important)
+                    smartRow("计划", icon: "calendar", selection: .planned)
+                    smartRow("所有", icon: "tray.full", selection: .all)
+                    smartRow("已完成", icon: "checkmark.circle", selection: .completed)
                 }
-                Section("列表") {
+                Section {
+                    Divider()
+                        .listRowSeparator(.hidden)
+                        .selectionDisabled(true)
                     ForEach(model.lists) { list in
                         listRow(list)
                             .tag(SidebarSelection.list(list.id))
@@ -39,37 +43,7 @@ struct SidebarView: View {
             .listStyle(.sidebar)
 
             Divider()
-
-            if isAddingList {
-                addListField
-            } else {
-                Button { beginAddList() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus.circle.fill")
-                            .foregroundStyle(Color.accentColor)
-                        Text("新建列表")
-                        Spacer()
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-
-            Divider()
-
-            HStack {
-                SettingsLink {
-                    Label("设置", systemImage: "gearshape")
-                        .labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            bottomBar
         }
         .onReceive(NotificationCenter.default.publisher(for: .focusSearch)) { _ in searchFocus = true }
         .onReceive(NotificationCenter.default.publisher(for: .newList)) { _ in beginAddList() }
@@ -90,16 +64,47 @@ struct SidebarView: View {
         }
     }
 
+    private var accountRow: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [
+                        Color(red: 0.48, green: 0.50, blue: 0.54),
+                        Color(red: 0.66, green: 0.68, blue: 0.72)
+                    ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: "checkmark")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 36, height: 36)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Self.userName)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                Text("本地待办")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 38)
+        .padding(.bottom, 12)
+    }
+
     private var searchBar: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
             TextField("搜索", text: Binding(
                 get: { model.searchText },
                 set: { model.searchText = $0; model.reload() }
             ))
             .textFieldStyle(.plain)
+            .font(.system(size: 13))
             .focused($searchFocus)
             if !model.searchText.isEmpty || model.searched {
                 Button { model.clearSearch() } label: {
@@ -110,31 +115,33 @@ struct SidebarView: View {
                 .help("清除搜索")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
-        .padding(.horizontal, 8)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(Color(nsColor: .textBackgroundColor)))
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
 
-    private func smartRow(_ title: String, icon: String, color: Color, selection: SidebarSelection) -> some View {
-        HStack(spacing: 7) {
+    private func smartRow(_ title: String, icon: String, selection: SidebarSelection) -> some View {
+        HStack(spacing: 8) {
             Image(systemName: icon)
-                .foregroundStyle(color)
-                .frame(width: 20)
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .frame(width: 22)
             Text(title)
+                .font(.system(size: 13))
         }
+        .padding(.vertical, 3)
         .tag(selection)
     }
 
     @ViewBuilder
     private func listRow(_ list: TaskList) -> some View {
-        HStack(spacing: 7) {
-            Image(systemName: "circle.fill")
-                .font(.system(size: 10))
-                .foregroundStyle(Color.todoTheme(list.themeColor))
-                .frame(width: 20)
+        HStack(spacing: 8) {
+            Text(ThemeColors.icon(for: list.themeColor))
+                .font(.system(size: 15))
+                .frame(width: 22)
             if renamingId == list.id {
                 TextField("列表名称", text: $renameText)
                     .textFieldStyle(.plain)
@@ -143,21 +150,28 @@ struct SidebarView: View {
                     .onExitCommand { renamingId = nil }
             } else {
                 Text(list.name)
+                    .font(.system(size: 13))
                     .lineLimit(1)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
+            Text("\(model.listCounts[list.id] ?? 0)")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
         }
+        .padding(.vertical, 3)
     }
 
     @ViewBuilder
     private func listMenu(_ list: TaskList) -> some View {
         Button("重命名") { beginRename(list) }
-        Menu("主题色") {
+        Menu("图标与颜色") {
             ForEach(ThemeColors.listThemes, id: \.self) { color in
                 Button {
                     model.updateList(id: list.id) { $0.themeColor = color }
                 } label: {
-                    Label(ThemeColors.displayName(color), systemImage: list.themeColor == color ? "checkmark.circle.fill" : "circle")
+                    Label("\(ThemeColors.icon(for: color)) \(ThemeColors.displayName(color))",
+                          systemImage: list.themeColor == color ? "checkmark.circle.fill" : "circle")
                 }
             }
         }
@@ -168,26 +182,54 @@ struct SidebarView: View {
         Button("删除列表…", role: .destructive) { deleteCandidate = list }
     }
 
-    private var addListField: some View {
-        HStack(spacing: 6) {
-            TextField("列表名称", text: $newListName)
-                .textFieldStyle(.roundedBorder)
-                .focused($newListFocused)
-                .onSubmit(addList)
-                .onExitCommand { cancelAddList() }
-            Button(action: addList) {
-                Image(systemName: "checkmark")
+    @ViewBuilder
+    private var bottomBar: some View {
+        if isAddingList {
+            HStack(spacing: 6) {
+                TextField("列表名称", text: $newListName)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($newListFocused)
+                    .onSubmit(addList)
+                    .onExitCommand { cancelAddList() }
+                Button(action: addList) {
+                    Image(systemName: "checkmark")
+                }
+                .buttonStyle(.borderless)
+                .disabled(newListName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(action: cancelAddList) {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
             }
-            .buttonStyle(.borderless)
-            .disabled(newListName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button(action: cancelAddList) {
-                Image(systemName: "xmark")
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+        } else {
+            HStack(spacing: 8) {
+                Button { beginAddList() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .medium))
+                        Text("新建列表")
+                            .font(.system(size: 13))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 14))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("设置")
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
     }
 
     private func beginAddList() {
@@ -222,5 +264,10 @@ struct SidebarView: View {
         renamingId = nil
         guard !name.isEmpty, name != list.name else { return }
         model.updateList(id: list.id) { $0.name = name }
+    }
+
+    private static var userName: String {
+        let full = NSFullUserName().trimmingCharacters(in: .whitespacesAndNewlines)
+        return full.isEmpty ? "Todo" : full
     }
 }

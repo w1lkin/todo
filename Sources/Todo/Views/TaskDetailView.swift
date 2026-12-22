@@ -25,11 +25,12 @@ struct TaskDetailView: View {
                             attachmentsSection
                         }
                     }
-                    .padding(16)
+                    .padding(EdgeInsets(top: 26, leading: 16, bottom: 16, trailing: 16))
                 }
                 Divider()
                 actionBar(task)
             }
+            .background(Color(nsColor: .windowBackgroundColor))
             .alert("添加链接", isPresented: $showLinkSheet) {
                 TextField("https://…", text: $linkURL)
                 TextField("名称（可选）", text: $linkName)

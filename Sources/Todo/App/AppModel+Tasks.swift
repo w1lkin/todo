@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 extension SidebarSelection {
     var listId: String? {
@@ -80,6 +81,26 @@ extension AppModel {
             reload()
             Task { await rescheduleNotifications() }
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    func handleTaskTap(taskId: String) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.command) || flags.contains(.shift) {
+            if checkedIds.contains(taskId) {
+                checkedIds.remove(taskId)
+            } else {
+                checkedIds.insert(taskId)
+            }
+            if checkedIds.count == 1, let id = checkedIds.first {
+                selectedTaskId = id
+            } else if checkedIds.isEmpty {
+                selectedTaskId = nil
+            }
+        } else {
+            selectedTaskId = taskId
+            checkedIds = [taskId]
+        }
+        loadDetail()
     }
 
     func updateTaskTitle(taskId: String, title: String) {
