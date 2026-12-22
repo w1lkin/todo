@@ -5,6 +5,9 @@ swift build -c release
 APP_DIR="$PWD/Todo.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+swift scripts/make-icon.swift "$PWD/.icon-build"
+iconutil -c icns "$PWD/.icon-build/AppIcon.iconset" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+rm -rf "$PWD/.icon-build"
 cp ".build/release/Todo" "$APP_DIR/Contents/MacOS/Todo"
 cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -16,6 +19,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>local.welkin.todo</string>
   <key>CFBundleExecutable</key><string>Todo</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

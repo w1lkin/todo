@@ -61,6 +61,14 @@ struct SidebarView: View {
             }
             .listStyle(.sidebar)
 
+            HStack {
+                SettingsLink { Label("设置", systemImage: "gearshape") }
+                    .buttonStyle(.plain)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+
             HStack(spacing: 6) {
                 TextField("新建列表", text: $newListName)
                     .textFieldStyle(.roundedBorder)

@@ -79,6 +79,7 @@ final class AppModel {
             try openEnvironment()
             try cleanupOldData()
             reload()
+            registerNotificationHandler()
             await rescheduleNotifications()
             await autoBackupIfNeeded()
         } catch {
