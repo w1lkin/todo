@@ -41,6 +41,7 @@ struct TaskAreaView: View {
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: isThemedList)
         .onReceive(NotificationCenter.default.publisher(for: .focusQuickAdd)) { _ in focusQuickAdd() }
     }
 
@@ -49,10 +50,10 @@ struct TaskAreaView: View {
             HStack(alignment: .center, spacing: 8) {
                 if let icon = headerIcon {
                     Text(icon)
-                        .font(.system(size: 22))
+                        .font(.system(size: 20))
                 }
                 Text(title)
-                    .font(.system(size: 25, weight: .bold))
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(isThemedList ? Color.white : Color.primary)
                     .shadow(color: isThemedList ? .black.opacity(0.25) : .clear, radius: 2, y: 1)
                     .lineLimit(1)
@@ -65,9 +66,9 @@ struct TaskAreaView: View {
                 sortChip(list)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 34)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 18)
+        .padding(.top, 28)
+        .padding(.bottom, 9)
     }
 
     private var listForSelection: TaskList? {
@@ -114,9 +115,9 @@ struct TaskAreaView: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(isThemedList ? Color.white : Color.secondary)
-                .frame(width: 32, height: 28)
+                .frame(width: 30, height: 25)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
                         .fill(isThemedList ? Color.black.opacity(0.38) : Color.primary.opacity(0.06))
@@ -142,16 +143,16 @@ struct TaskAreaView: View {
                 Button("升序") { model.updateList(id: list.id) { $0.sortDirection = .asc } }
                 Button("降序") { model.updateList(id: list.id) { $0.sortDirection = .desc } }
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Text("按\(list.sortOrder.sortTitle)排列")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 8, weight: .bold))
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.36)))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.36)))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -164,9 +165,9 @@ struct TaskAreaView: View {
                 }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 20, height: 20)
                     .background(Circle().fill(Color.black.opacity(0.36)))
             }
             .buttonStyle(.plain)
@@ -197,31 +198,31 @@ struct TaskAreaView: View {
     private var addField: some View {
         HStack(spacing: 10) {
             Image(systemName: "plus")
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isThemedList ? Color.white : Color.secondary)
             TextField("", text: $newTaskTitle, prompt: Text("添加任务")
                 .foregroundStyle(isThemedList ? Color.white.opacity(0.85) : Color.secondary))
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(.system(size: 13))
                 .foregroundStyle(isThemedList ? Color.white : Color.primary)
                 .focused($addFocused)
                 .onSubmit(submit)
             if !newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("添加", action: submit)
                     .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(isThemedList ? Color.white : Color.accentColor)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: isThemedList ? 4 : 8)
                 .fill(isThemedList ? Color.black.opacity(0.40) : Color.primary.opacity(0.05))
         )
-        .padding(.horizontal, 20)
-        .padding(.top, 6)
-        .padding(.bottom, isThemedList ? 18 : 14)
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+        .padding(.bottom, isThemedList ? 16 : 12)
     }
 
     private func focusQuickAdd() {
@@ -273,7 +274,7 @@ struct TaskListView: View {
                             Image(systemName: showCompletedSection ? "chevron.down" : "chevron.right")
                                 .font(.system(size: 10, weight: .semibold))
                             Text("已完成 \(model.completedTasks.count)")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                             Spacer()
                         }
                         .contentShape(Rectangle())
@@ -285,6 +286,8 @@ struct TaskListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .animation(.easeInOut(duration: 0.18), value: model.tasks)
+        .animation(.easeInOut(duration: 0.18), value: model.completedTasks)
         .overlay {
             if model.tasks.isEmpty && model.completedTasks.isEmpty {
                 EmptyStateView(icon: "checklist",
@@ -323,59 +326,65 @@ struct TaskRowView: View {
     var showsListName: Bool = false
     @State private var editing = false
     @State private var draft = ""
+    @State private var isHovered = false
     @FocusState private var focused: Bool
 
     private var isSelected: Bool { model.selectedTaskId == task.id }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             Button { model.toggleCompleted(taskId: task.id) } label: {
                 Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(task.isCompleted ? Color.accentColor : Color.secondary.opacity(0.75))
-                    .font(.system(size: 19, weight: .regular))
+                    .font(.system(size: 17, weight: .regular))
             }
             .buttonStyle(.plain)
             .help(task.isCompleted ? "取消完成" : "完成")
+            .animation(.easeInOut(duration: 0.15), value: task.isCompleted)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 if editing {
                     TextField("标题", text: $draft)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 14))
+                        .font(.system(size: 13))
                         .focused($focused)
                         .onSubmit(commit)
                         .onExitCommand { editing = false }
                 } else {
                     Text(task.title.isEmpty ? "未命名任务" : task.title)
-                        .font(.system(size: 14))
+                        .font(.system(size: 13))
                         .strikethrough(task.isCompleted)
                         .foregroundStyle(task.isCompleted ? .secondary : .primary)
                         .lineLimit(3)
                         .onTapGesture(count: 2) { beginEdit() }
+                        .animation(.easeInOut(duration: 0.15), value: task.isCompleted)
                 }
                 badges
             }
             Spacer(minLength: 4)
             Button { model.updateTaskImportance(taskId: task.id) } label: {
                 Image(systemName: task.isImportant ? "star.fill" : "star")
-                    .font(.system(size: 15))
+                    .font(.system(size: 14))
                     .foregroundStyle(task.isImportant ? Color.todoTheme("yellow") : Color.secondary.opacity(0.55))
             }
             .buttonStyle(.plain)
             .help(task.isImportant ? "取消重要" : "标记重要")
+            .animation(.easeInOut(duration: 0.15), value: task.isImportant)
         }
-        .padding(.vertical, 9)
-        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 11)
         .background(
             RoundedRectangle(cornerRadius: 6)
                 .fill(Color(nsColor: .controlBackgroundColor))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6)
-                .stroke(isSelected ? Color.accentColor.opacity(0.55) : Color.black.opacity(0.05),
+                .stroke(isSelected ? Color.accentColor.opacity(0.55) : Color.black.opacity(isHovered ? 0.14 : 0.05),
                         lineWidth: isSelected ? 1.5 : 1)
         )
-        .shadow(color: .black.opacity(0.05), radius: 1, y: 0.5)
+        .shadow(color: .black.opacity(isHovered ? 0.09 : 0.045), radius: isHovered ? 2 : 1, y: 0.5)
+        .animation(.easeInOut(duration: 0.12), value: isHovered)
+        .onHover { isHovered = $0 }
         .contentShape(Rectangle())
         .onTapGesture {
             model.handleTaskTap(taskId: task.id)
@@ -421,7 +430,7 @@ struct TaskRowView: View {
                 if hasAttach, let meta { badge("\(meta.attachmentCount)", "paperclip", color: nil) }
                 if let listName { badge(listName, "list.bullet", color: nil) }
             }
-            .font(.system(size: 11))
+            .font(.system(size: 10))
             .foregroundStyle(.secondary)
         }
     }

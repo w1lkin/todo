@@ -24,9 +24,9 @@ struct TaskDetailView: View {
                             .padding(.vertical, 8)
                         actionRows(task)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 32)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 28)
+                    .padding(.bottom, 14)
                 }
                 Divider()
                 footer(task)
@@ -52,7 +52,7 @@ struct TaskDetailView: View {
         HStack(alignment: .top, spacing: 10) {
             Button { model.toggleCompleted(taskId: task.id) } label: {
                 Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 19, weight: .regular))
+                    .font(.system(size: 17, weight: .regular))
                     .foregroundStyle(task.isCompleted ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.plain)
@@ -63,12 +63,12 @@ struct TaskDetailView: View {
                 get: { task.title },
                 set: { newValue in model.updateSelectedTask { t in t.title = newValue } }
             ), axis: .vertical)
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(size: 15.5, weight: .semibold))
             .textFieldStyle(.plain)
 
             Button { model.updateTaskImportance(taskId: task.id) } label: {
                 Image(systemName: task.isImportant ? "star.fill" : "star")
-                    .font(.system(size: 15))
+                    .font(.system(size: 14))
                     .foregroundStyle(task.isImportant ? Color.todoTheme("yellow") : Color.secondary)
             }
             .buttonStyle(.plain)
@@ -87,16 +87,16 @@ struct TaskDetailView: View {
             }
             HStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
-                    .frame(width: 20)
+                    .frame(width: 18)
                 TextField("", text: $newStep, prompt: Text("添加步骤").foregroundStyle(Color.accentColor))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .focused($stepFocused)
                     .onSubmit(addStep)
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
             .onTapGesture { stepFocused = true }
         }
@@ -137,7 +137,7 @@ struct TaskDetailView: View {
             .popover(isPresented: $showRepeatPopover, arrowEdge: .trailing) { repeatPopover }
 
             Divider()
-                .padding(.vertical, 8)
+                .padding(.vertical, 6)
 
             Menu {
                 Button("添加文件…") { model.pickAttachmentFiles() }
@@ -163,9 +163,9 @@ struct TaskDetailView: View {
                 set: { newValue in model.updateSelectedTask { t in t.notes = newValue } }
             ), prompt: Text("添加备注").foregroundStyle(.secondary), axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .lineLimit(1...12)
-            .padding(.vertical, 10)
+            .font(.system(size: 12))
+            .lineLimit(1...10)
+            .padding(.vertical, 8)
             .padding(.horizontal, 2)
         }
     }
@@ -180,16 +180,16 @@ struct TaskDetailView: View {
     private func rowLabel(icon: String, title: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .frame(width: 20)
-            Text(title)
                 .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+            Text(title)
+                .font(.system(size: 12))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Spacer(minLength: 4)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -216,12 +216,12 @@ struct TaskDetailView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Button(item.displayName) { model.openAttachment(id: item.id) }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .lineLimit(1)
                     .help("打开")
                 if item.kind == .link, let webLink = item.webLink {
                     Text(webLink)
-                        .font(.system(size: 10))
+                        .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -254,8 +254,8 @@ struct TaskDetailView: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Text("由 \(Self.userName) 创建于 \(Self.dateText(task.createdAt))")
-                .font(.system(size: 11))
+            Text("由 \(Self.userName) 创建 \(Self.dateText(task.createdAt))")
+                .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -267,8 +267,8 @@ struct TaskDetailView: View {
             .buttonStyle(.plain)
             .help("删除任务")
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
     }
 
     // MARK: 弹出面板
@@ -469,7 +469,7 @@ struct StepRowView: View {
         HStack(spacing: 8) {
             Button { model.toggleStep(id: step.id, completed: !step.completed) } label: {
                 Image(systemName: step.completed ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15))
+                    .font(.system(size: 14))
                     .foregroundStyle(step.completed ? Color.accentColor : Color.secondary)
                     .frame(width: 20)
             }
@@ -478,7 +478,7 @@ struct StepRowView: View {
             if editing {
                 TextField("步骤", text: $draft)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .focused($focused)
                     .onSubmit(commit)
                     .onExitCommand { editing = false }
@@ -488,21 +488,21 @@ struct StepRowView: View {
                     .foregroundStyle(Color.accentColor)
             } else {
                 Text(step.title)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .strikethrough(step.completed)
                     .foregroundStyle(step.completed ? .secondary : .primary)
                     .onTapGesture(count: 2) { beginEdit() }
                 Spacer(minLength: 0)
                 Button { model.deleteStep(id: step.id) } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary.opacity(0.7))
                 .help("删除步骤")
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
         .contentShape(Rectangle())
         .contextMenu {
             Button(step.completed ? "取消完成" : "完成") { model.toggleStep(id: step.id, completed: !step.completed) }

@@ -99,16 +99,16 @@ struct EmptyStateView: View {
     var onDark: Bool = false
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 38, weight: .light))
+                .font(.system(size: 32, weight: .light))
                 .foregroundStyle(onDark ? Color.white.opacity(0.7) : Color.secondary.opacity(0.6))
             Text(title)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(onDark ? Color.white.opacity(0.9) : Color.secondary)
             if let subtitle {
                 Text(subtitle)
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .foregroundStyle(onDark ? Color.white.opacity(0.65) : Color.secondary.opacity(0.75))
             }
         }

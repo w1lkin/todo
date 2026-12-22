@@ -1,18 +1,39 @@
 import Foundation
 
 enum Schema {
-    static let version: Int32 = 1
+    static let version: Int32 = 2
 
     static func migrate(_ db: SQLiteDB) throws {
         let current = try db.userVersion()
         if current > version { throw DBError.unsupportedSchemaVersion(current) }
         if current < version {
             try db.transaction {
-                for sql in v1Statements { try db.execute(sql) }
+                if current < 1 {
+                    for sql in v1Statements { try db.execute(sql) }
+                }
+                if current < 2 {
+                    for sql in v2Statements { try db.execute(sql) }
+                }
                 try db.setUserVersion(version)
             }
         }
     }
+
+    static let v2Statements: [String] = [
+        """
+        CREATE TABLE IF NOT EXISTS list_groups (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            position TEXT NOT NULL,
+            collapsed INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_list_groups_position ON list_groups(position);",
+        "ALTER TABLE lists ADD COLUMN group_id TEXT;"
+    ]
 
     static let v1Statements: [String] = [
         """

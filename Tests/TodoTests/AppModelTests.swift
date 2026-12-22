@@ -178,4 +178,34 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(reloaded.isSidebarItemVisible(SidebarVisibility.important))
         XCTAssertFalse(reloaded.isSidebarItemVisible(SidebarVisibility.list(list.id)))
     }
+
+    func testListGroupsCreateAssignCollapseRenameDelete() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(dataDir: dir, notificationsEnabled: false)
+        await model.start()
+        let list = try XCTUnwrap(model.lists.first)
+        model.createGroup(name: "学习")
+        let group = try XCTUnwrap(model.groups.first)
+        XCTAssertEqual(group.name, "学习")
+        XCTAssertFalse(group.collapsed)
+
+        model.setListGroup(listId: list.id, groupId: group.id)
+        XCTAssertEqual(model.lists.first { $0.id == list.id }?.groupId, group.id)
+
+        model.toggleGroupCollapsed(id: group.id)
+        XCTAssertEqual(model.groups.first?.collapsed, true)
+        model.renameGroup(id: group.id, name: "学习资料")
+        XCTAssertEqual(model.groups.first?.name, "学习资料")
+
+        let reloaded = AppModel(dataDir: dir, notificationsEnabled: false)
+        await reloaded.start()
+        XCTAssertEqual(reloaded.groups.map(\.name), ["学习资料"])
+        XCTAssertEqual(reloaded.groups.first?.collapsed, true)
+        XCTAssertEqual(reloaded.lists.first { $0.id == list.id }?.groupId, group.id)
+
+        reloaded.deleteGroup(id: group.id)
+        XCTAssertTrue(reloaded.groups.isEmpty)
+        XCTAssertNil(reloaded.lists.first { $0.id == list.id }?.groupId)
+    }
 }

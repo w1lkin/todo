@@ -44,6 +44,7 @@ struct ContentView: View {
                     }
                 }
             }
+            .animation(.easeInOut(duration: 0.16), value: model.detailTask?.id)
             .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 460)
         }
         .navigationSplitViewStyle(.balanced)

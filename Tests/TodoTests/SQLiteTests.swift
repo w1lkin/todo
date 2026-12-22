@@ -10,13 +10,33 @@ final class SQLiteTests: XCTestCase {
     func testSchemaCreatesTablesAndVersion() throws {
         let db = try SQLiteDB(path: tempDBPath())
         try Schema.migrate(db)
-        XCTAssertEqual(try db.userVersion(), 1)
+        XCTAssertEqual(try db.userVersion(), Schema.version)
         let tables = try db.query("SELECT name FROM sqlite_master WHERE type='table';")
             .compactMap { $0["name"] as? String }
-        for expected in ["lists", "tasks", "steps", "attachments", "tags", "task_tags", "settings"] {
+        for expected in ["lists", "tasks", "steps", "attachments", "tags", "task_tags", "settings", "list_groups"] {
             XCTAssertTrue(tables.contains(expected), "缺少表 \(expected)")
         }
+        let columns = try db.query("PRAGMA table_info(lists);").compactMap { $0["name"] as? String }
+        XCTAssertTrue(columns.contains("group_id"))
         try Schema.migrate(db)
+    }
+
+    func testMigratesV1DatabaseToV2PreservingData() throws {
+        let db = try SQLiteDB(path: tempDBPath())
+        try db.transaction {
+            for sql in Schema.v1Statements { try db.execute(sql) }
+            try db.setUserVersion(1)
+        }
+        try db.execute("""
+            INSERT INTO lists(id, name, theme_color, theme_background, position, sort_order, sort_direction,
+            show_completed, is_default, created_at, updated_at) VALUES('l1','旧列表','blue','mountain','V','position','asc',1,1,'2026-01-01T00:00:00.000','2026-01-01T00:00:00.000');
+            """)
+        try Schema.migrate(db)
+        XCTAssertEqual(try db.userVersion(), 2)
+        let lists = try ListRepository(db: db).all()
+        XCTAssertEqual(lists.map(\.name), ["旧列表"])
+        XCTAssertNil(lists.first?.groupId)
+        XCTAssertEqual(try ListRepository(db: db).createGroup(name: "分组").name, "分组")
     }
 
     func testUnsupportedSchemaVersionThrows() throws {

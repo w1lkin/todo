@@ -6,10 +6,14 @@ struct SidebarView: View {
     @State private var newListName = ""
     @State private var isAddingList = false
     @FocusState private var newListFocused: Bool
+    @State private var newGroupName = ""
+    @State private var isAddingGroup = false
+    @FocusState private var newGroupFocused: Bool
     @State private var renamingId: String?
     @State private var renameText = ""
     @FocusState private var renameFocused: Bool
     @State private var deleteCandidate: TaskList?
+    @State private var deleteGroupCandidate: ListGroup?
     @FocusState private var searchFocus: Bool
 
     private var rowInsets: EdgeInsets {
@@ -22,6 +26,14 @@ struct SidebarView: View {
 
     private var visibleUserLists: [TaskList] {
         model.lists.filter { !$0.isDefault && model.isSidebarItemVisible(SidebarVisibility.list($0.id)) }
+    }
+
+    private var ungroupedLists: [TaskList] {
+        visibleUserLists.filter { $0.groupId == nil }
+    }
+
+    private func lists(in group: ListGroup) -> [TaskList] {
+        visibleUserLists.filter { $0.groupId == group.id }
     }
 
     var body: some View {
@@ -60,12 +72,23 @@ struct SidebarView: View {
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                         .listRowSeparator(.hidden)
                         .selectionDisabled(true)
-                    ForEach(visibleUserLists) { list in
+                    ForEach(ungroupedLists) { list in
                         listRow(list)
                             .tag(SidebarSelection.list(list.id))
                             .contextMenu { listMenu(list) }
                     }
                     .onMove { from, to in model.moveList(fromOffsets: from, toOffset: to) }
+
+                    ForEach(model.groups) { group in
+                        groupHeader(group)
+                        if !group.collapsed {
+                            ForEach(lists(in: group)) { list in
+                                listRow(list, indented: true)
+                                    .tag(SidebarSelection.list(list.id))
+                                    .contextMenu { listMenu(list) }
+                            }
+                        }
+                    }
                 }
             }
             .listStyle(.sidebar)
@@ -90,10 +113,23 @@ struct SidebarView: View {
             }
             Button("取消", role: .cancel) { deleteCandidate = nil }
         }
+        .confirmationDialog(
+            "删除分组「\(deleteGroupCandidate?.name ?? "")」？",
+            isPresented: Binding(get: { deleteGroupCandidate != nil }, set: { if !$0 { deleteGroupCandidate = nil } }),
+            presenting: deleteGroupCandidate
+        ) { group in
+            Button("删除分组（列表保留）", role: .destructive) {
+                model.deleteGroup(id: group.id)
+                deleteGroupCandidate = nil
+            }
+            Button("取消", role: .cancel) { deleteGroupCandidate = nil }
+        } message: { _ in
+            Text("分组内的列表会移出分组，不会被删除。")
+        }
     }
 
     private var accountRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
             ZStack {
                 Circle()
                     .fill(LinearGradient(colors: [
@@ -101,38 +137,38 @@ struct SidebarView: View {
                         Color(red: 0.66, green: 0.68, blue: 0.72)
                     ], startPoint: .topLeading, endPoint: .bottomTrailing))
                 Image(systemName: "checkmark")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 36, height: 36)
+            .frame(width: 34, height: 34)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(Self.userName)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                 Text("本地待办")
-                    .font(.system(size: 11))
+                    .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 38)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 14)
+        .padding(.top, 36)
+        .padding(.bottom, 10)
     }
 
     private var searchBar: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             TextField("搜索", text: Binding(
                 get: { model.searchText },
                 set: { model.searchText = $0; model.reload() }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 13))
+            .font(.system(size: 12))
             .focused($searchFocus)
             if !model.searchText.isEmpty || model.searched {
                 Button { model.clearSearch() } label: {
@@ -143,22 +179,22 @@ struct SidebarView: View {
                 .help("清除搜索")
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
         .background(Capsule().fill(Color(nsColor: .textBackgroundColor)))
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
+        .overlay(Capsule().stroke(Color.primary.opacity(0.07), lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 9)
     }
 
     private func smartRow(_ title: String, icon: String, selection: SidebarSelection) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
-            Text(title)
                 .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+            Text(title)
+                .font(.system(size: 12))
             Spacer(minLength: 0)
         }
         .padding(.vertical, 5)
@@ -168,21 +204,21 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func defaultListRow(_ list: TaskList) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Image(systemName: "house")
-                .font(.system(size: 14))
+                .font(.system(size: 13))
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 22)
+                .frame(width: 20)
             if renamingId == list.id {
                 TextField("列表名称", text: $renameText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .focused($renameFocused)
                     .onSubmit { commitRename(list) }
                     .onExitCommand { renamingId = nil }
             } else {
                 Text(list.name)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -192,31 +228,59 @@ struct SidebarView: View {
     }
 
     @ViewBuilder
-    private func listRow(_ list: TaskList) -> some View {
-        HStack(spacing: 8) {
-            Text(ThemeColors.icon(for: list.themeColor))
-                .font(.system(size: 15))
-                .frame(width: 22)
+    private func listRow(_ list: TaskList, indented: Bool = false) -> some View {
+        HStack(spacing: 6) {
             if renamingId == list.id {
                 TextField("列表名称", text: $renameText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .focused($renameFocused)
                     .onSubmit { commitRename(list) }
                     .onExitCommand { renamingId = nil }
             } else {
                 Text(list.name)
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             Text("\(model.listCounts[list.id] ?? 0)")
-                .font(.system(size: 12))
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }
+        .padding(.leading, indented ? 38 : 27)
         .padding(.vertical, 5)
         .listRowInsets(rowInsets)
+    }
+
+    private func groupHeader(_ group: ListGroup) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(group.collapsed ? 0 : 90))
+                .animation(.easeInOut(duration: 0.15), value: group.collapsed)
+            Text(group.name)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+        .padding(.leading, 6)
+        .listRowInsets(rowInsets)
+        .selectionDisabled(true)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                model.toggleGroupCollapsed(id: group.id)
+            }
+        }
+        .contextMenu {
+            Button("重命名分组") { renameGroupPrompt(group) }
+            Divider()
+            Button("删除分组", role: .destructive) { deleteGroupCandidate = group }
+        }
     }
 
     @ViewBuilder
@@ -230,6 +294,14 @@ struct SidebarView: View {
                     Label("\(ThemeColors.icon(for: color)) \(ThemeColors.displayName(color))",
                           systemImage: list.themeColor == color ? "checkmark.circle.fill" : "circle")
                 }
+            }
+        }
+        Menu("移动到分组") {
+            Button("无分组") { model.setListGroup(listId: list.id, groupId: nil) }
+                .disabled(list.groupId == nil)
+            ForEach(model.groups) { group in
+                Button(group.name) { model.setListGroup(listId: list.id, groupId: group.id) }
+                    .disabled(list.groupId == group.id)
             }
         }
         Button(list.showCompleted ? "隐藏已完成" : "显示已完成") {
@@ -260,15 +332,35 @@ struct SidebarView: View {
                 .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 9)
+        } else if isAddingGroup {
+            HStack(spacing: 6) {
+                TextField("分组名称", text: $newGroupName)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($newGroupFocused)
+                    .onSubmit(addGroup)
+                    .onExitCommand { cancelAddGroup() }
+                Button(action: addGroup) {
+                    Image(systemName: "checkmark")
+                }
+                .buttonStyle(.borderless)
+                .disabled(newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(action: cancelAddGroup) {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
         } else {
             HStack(spacing: 8) {
                 Button { beginAddList() } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         Image(systemName: "plus")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(size: 13, weight: .medium))
                         Text("新建列表")
-                            .font(.system(size: 13))
+                            .font(.system(size: 12))
                     }
                     .contentShape(Rectangle())
                 }
@@ -276,20 +368,21 @@ struct SidebarView: View {
 
                 Spacer()
 
-                SettingsLink {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 14))
+                Button { beginAddGroup() } label: {
+                    Image(systemName: "folder.badge.plus")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("设置")
+                .help("新建分组")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
         }
     }
 
     private func beginAddList() {
+        isAddingGroup = false
         isAddingList = true
         DispatchQueue.main.async { newListFocused = true }
     }
@@ -308,6 +401,41 @@ struct SidebarView: View {
         newListName = ""
         isAddingList = false
         model.createList(name: name)
+    }
+
+    private func beginAddGroup() {
+        isAddingList = false
+        isAddingGroup = true
+        DispatchQueue.main.async { newGroupFocused = true }
+    }
+
+    private func cancelAddGroup() {
+        isAddingGroup = false
+        newGroupName = ""
+    }
+
+    private func addGroup() {
+        let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            cancelAddGroup()
+            return
+        }
+        newGroupName = ""
+        isAddingGroup = false
+        model.createGroup(name: name)
+    }
+
+    private func renameGroupPrompt(_ group: ListGroup) {
+        let alert = NSAlert()
+        alert.messageText = "重命名分组"
+        alert.addButton(withTitle: "确定")
+        alert.addButton(withTitle: "取消")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        field.stringValue = group.name
+        alert.accessoryView = field
+        if alert.runModal() == .alertFirstButtonReturn {
+            model.renameGroup(id: group.id, name: field.stringValue)
+        }
     }
 
     private func beginRename(_ list: TaskList) {

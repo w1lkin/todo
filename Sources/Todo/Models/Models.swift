@@ -41,6 +41,16 @@ enum SortDirection: String, Codable, Sendable {
     case asc, desc
 }
 
+struct ListGroup: Identifiable, Equatable, Sendable {
+    var id: String
+    var name: String
+    var position: String
+    var collapsed: Bool
+    var createdAt: Date
+    var updatedAt: Date
+    var deletedAt: Date?
+}
+
 struct TaskList: Identifiable, Equatable, Sendable {
     var id: String
     var name: String
@@ -51,6 +61,7 @@ struct TaskList: Identifiable, Equatable, Sendable {
     var sortDirection: SortDirection
     var showCompleted: Bool
     var isDefault: Bool
+    var groupId: String?
     var createdAt: Date
     var updatedAt: Date
     var deletedAt: Date?

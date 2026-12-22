@@ -38,7 +38,8 @@ final class ListRepository {
         let last = try db.query("SELECT position FROM lists WHERE deleted_at IS NULL ORDER BY position DESC LIMIT 1;").first?["position"] as? String
         let list = TaskList(id: UUID().uuidString, name: name, themeColor: themeColor, themeBackground: "mountain",
                             position: FractionalPosition.between(last, nil), sortOrder: .position, sortDirection: .asc,
-                            showCompleted: true, isDefault: count == 0, createdAt: now, updatedAt: now, deletedAt: nil)
+                            showCompleted: true, isDefault: count == 0, groupId: nil,
+                            createdAt: now, updatedAt: now, deletedAt: nil)
         try insert(list)
         return list
     }
@@ -49,10 +50,10 @@ final class ListRepository {
             updated.updatedAt = now
             try db.execute("""
                 UPDATE lists SET name = ?, theme_color = ?, theme_background = ?, position = ?, sort_order = ?,
-                sort_direction = ?, show_completed = ?, is_default = ?, updated_at = ? WHERE id = ?;
+                sort_direction = ?, show_completed = ?, is_default = ?, group_id = ?, updated_at = ? WHERE id = ?;
                 """, [updated.name, updated.themeColor, updated.themeBackground, updated.position,
                       updated.sortOrder.rawValue, updated.sortDirection.rawValue, updated.showCompleted,
-                      updated.isDefault, DateCodec.stamp(now), updated.id])
+                      updated.isDefault, updated.groupId, DateCodec.stamp(now), updated.id])
             if updated.isDefault {
                 try db.execute("UPDATE lists SET is_default = CASE WHEN id = ? THEN 1 ELSE 0 END;", [updated.id])
             }
@@ -102,10 +103,57 @@ final class ListRepository {
     private func insert(_ list: TaskList) throws {
         try db.execute("""
             INSERT INTO lists(id, name, theme_color, theme_background, position, sort_order, sort_direction,
-            show_completed, is_default, created_at, updated_at, deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?);
+            show_completed, is_default, group_id, created_at, updated_at, deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?);
             """, [list.id, list.name, list.themeColor, list.themeBackground, list.position, list.sortOrder.rawValue,
-                  list.sortDirection.rawValue, list.showCompleted, list.isDefault,
+                  list.sortDirection.rawValue, list.showCompleted, list.isDefault, list.groupId,
                   DateCodec.stamp(list.createdAt), DateCodec.stamp(list.updatedAt), nil])
+    }
+
+    // MARK: 列表分组
+
+    func groups() throws -> [ListGroup] {
+        try db.query("SELECT * FROM list_groups WHERE deleted_at IS NULL ORDER BY position ASC;").compactMap(Self.mapGroup)
+    }
+
+    func createGroup(name: String, now: Date = Date()) throws -> ListGroup {
+        let last = try db.query("SELECT position FROM list_groups WHERE deleted_at IS NULL ORDER BY position DESC LIMIT 1;").first?["position"] as? String
+        let group = ListGroup(id: UUID().uuidString, name: name,
+                              position: FractionalPosition.between(last, nil),
+                              collapsed: false, createdAt: now, updatedAt: now, deletedAt: nil)
+        try db.execute("""
+            INSERT INTO list_groups(id, name, position, collapsed, created_at, updated_at, deleted_at)
+            VALUES(?,?,?,?,?,?,NULL);
+            """, [group.id, group.name, group.position, group.collapsed,
+                  DateCodec.stamp(group.createdAt), DateCodec.stamp(group.updatedAt)])
+        return group
+    }
+
+    func updateGroup(_ group: ListGroup, now: Date = Date()) throws {
+        try db.execute("UPDATE list_groups SET name = ?, collapsed = ?, updated_at = ? WHERE id = ?;",
+                       [group.name, group.collapsed, DateCodec.stamp(now), group.id])
+    }
+
+    func deleteGroup(id: String, now: Date = Date()) throws {
+        try db.transaction {
+            let stamp = DateCodec.stamp(now)
+            try db.execute("UPDATE lists SET group_id = NULL, updated_at = ? WHERE group_id = ? AND deleted_at IS NULL;",
+                           [stamp, id])
+            try db.execute("UPDATE list_groups SET deleted_at = ?, updated_at = ? WHERE id = ?;",
+                           [stamp, stamp, id])
+        }
+    }
+
+    static func mapGroup(_ row: [String: Any?]) -> ListGroup? {
+        guard let id = row["id"] as? String else { return nil }
+        return ListGroup(
+            id: id,
+            name: row["name"] as? String ?? "",
+            position: row["position"] as? String ?? "V",
+            collapsed: (row["collapsed"] as? Int ?? 0) != 0,
+            createdAt: DateCodec.date(fromStamp: row["created_at"] as? String) ?? Date(),
+            updatedAt: DateCodec.date(fromStamp: row["updated_at"] as? String) ?? Date(),
+            deletedAt: DateCodec.date(fromStamp: row["deleted_at"] as? String)
+        )
     }
 
     static func map(_ row: [String: Any?]) -> TaskList? {
@@ -120,6 +168,7 @@ final class ListRepository {
             sortDirection: SortDirection(rawValue: row["sort_direction"] as? String ?? "") ?? .asc,
             showCompleted: (row["show_completed"] as? Int ?? 1) != 0,
             isDefault: (row["is_default"] as? Int ?? 0) != 0,
+            groupId: row["group_id"] as? String,
             createdAt: DateCodec.date(fromStamp: row["created_at"] as? String) ?? Date(),
             updatedAt: DateCodec.date(fromStamp: row["updated_at"] as? String) ?? Date(),
             deletedAt: DateCodec.date(fromStamp: row["deleted_at"] as? String)

@@ -38,6 +38,7 @@ final class AppModel {
     var env: AppEnvironment?
 
     var lists: [TaskList] = []
+    var groups: [ListGroup] = []
     var listCounts: [String: Int] = [:]
     var hiddenSidebarItems: Set<String> = SidebarVisibility.defaultHidden
     var selection: SidebarSelection = .myDay
@@ -140,6 +141,7 @@ final class AppModel {
         guard let env else { return }
         do {
             lists = try env.lists.all()
+            groups = try env.lists.groups()
             listCounts = (try? env.tasks.incompleteCounts()) ?? [:]
             allTags = try env.tasks.allTagNames()
             let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -238,6 +240,48 @@ final class AppModel {
             selection = .list(list.id)
             reload()
         } catch { errorMessage = error.localizedDescription }
+    }
+
+    func createGroup(name: String) {
+        guard let env else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            _ = try env.lists.createGroup(name: trimmed)
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func renameGroup(id: String, name: String) {
+        guard let env, var group = groups.first(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        group.name = trimmed
+        do {
+            try env.lists.updateGroup(group)
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func toggleGroupCollapsed(id: String) {
+        guard let env, var group = groups.first(where: { $0.id == id }) else { return }
+        group.collapsed.toggle()
+        do {
+            try env.lists.updateGroup(group)
+            groups = try env.lists.groups()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func deleteGroup(id: String) {
+        guard let env else { return }
+        do {
+            try env.lists.deleteGroup(id: id)
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func setListGroup(listId: String, groupId: String?) {
+        updateList(id: listId) { $0.groupId = groupId }
     }
 
     func updateList(id: String, mutate: (inout TaskList) -> Void) {
