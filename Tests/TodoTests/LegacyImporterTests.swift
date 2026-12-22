@@ -89,10 +89,28 @@ final class LegacyImporterTests: XCTestCase {
         let db = try SQLiteDB(path: dataDir.appendingPathComponent("todo.sqlite").path)
         try Schema.migrate(db)
         let importer = LegacyImporter(db: db, dataDir: dataDir)
-        _ = try importer.importLegacy(databasePath: legacyPath, attachmentsPath: attachmentsDir, now: Date())
+        let first = try importer.importLegacy(databasePath: legacyPath, attachmentsPath: attachmentsDir, now: Date())
+        let staleFile = dataDir.appendingPathComponent("attachments/stale/old.txt")
+        try FileManager.default.createDirectory(at: staleFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "stale".write(to: staleFile, atomically: true, encoding: .utf8)
+
         let second = try importer.importLegacy(databasePath: legacyPath, attachmentsPath: attachmentsDir, now: Date())
+        XCTAssertEqual(second, first)
         XCTAssertEqual(second.tasks, 2)
-        XCTAssertEqual(try TaskRepository(db: db).allActiveTasks().count, 2)
+        let tasks = try TaskRepository(db: db).allActiveTasks()
+        XCTAssertEqual(tasks.count, 2)
         XCTAssertEqual(try ListRepository(db: db).all().count, 1)
+        let tagNames = try db.query("SELECT name FROM tags;").compactMap { $0["name"] as? String }
+        XCTAssertEqual(Set(tagNames), ["工作"])
+        let steps = try tasks.reduce(0) { $0 + (try StepRepository(db: db).steps(for: $1.id).count) }
+        XCTAssertEqual(steps, 1)
+        let attachments = try tasks.reduce(0) { $0 + (try AttachmentRepository(db: db).attachments(for: $1.id).count) }
+        XCTAssertEqual(attachments, 1)
+
+        let attachmentsRoot = dataDir.appendingPathComponent("attachments", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: attachmentsRoot, includingPropertiesForKeys: nil)
+            .flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+        XCTAssertEqual(files.map(\.lastPathComponent), ["note.txt"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staleFile.path))
     }
 }

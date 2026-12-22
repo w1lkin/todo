@@ -332,9 +332,6 @@ final class AppModel {
     func runLegacyImport(database: URL, attachments: URL?) {
         guard let env else { return }
         do {
-            let fm = FileManager.default
-            try? fm.removeItem(at: attachmentsDir)
-            try fm.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
             _ = try env.backup.backup(to: backupsDir.appendingPathComponent("pre-import-\(Self.fileStamp(Date())).zip"), db: env.db)
             let report = try LegacyImporter(db: env.db, dataDir: dataDir)
                 .importLegacy(databasePath: database, attachmentsPath: attachments, now: Date())

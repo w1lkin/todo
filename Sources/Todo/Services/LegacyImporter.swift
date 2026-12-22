@@ -12,12 +12,10 @@ struct ImportReport: Equatable {
 final class LegacyImporter {
     private let db: SQLiteDB
     private let dataDir: URL
-    private let store: AttachmentStore
 
     init(db: SQLiteDB, dataDir: URL) {
         self.db = db
         self.dataDir = dataDir
-        self.store = AttachmentStore(dataDir: dataDir)
     }
 
     static func defaultDatabaseURL() -> URL {
@@ -48,6 +46,10 @@ final class LegacyImporter {
         let legacyTasks = try legacy.query("SELECT * FROM tasks WHERE deleted = 0;")
         let legacySteps = try legacy.query("SELECT * FROM steps WHERE deleted = 0;")
         let legacyLinks = try legacy.query("SELECT * FROM linked_entities WHERE deleted = 0;")
+
+        // 附件先写入临时暂存目录，事务成功后再整体替换，避免失败时破坏现有附件
+        let stagingDir = tmp.appendingPathComponent("staging", isDirectory: true)
+        let stagingStore = AttachmentStore(dataDir: stagingDir)
 
         var report = ImportReport()
         try db.transaction {
@@ -159,7 +161,7 @@ final class LegacyImporter {
                    let file = locateFile(attachmentsPath: attachmentsPath,
                                          taskKeys: taskKeysById[taskId] ?? [taskLocal],
                                          displayName: displayName),
-                   let info = try? store.storeFile(from: file, attachmentId: newId) {
+                   let info = try? stagingStore.storeFile(from: file, attachmentId: newId) {
                     try insertAttachment(id: newId, taskId: taskId, kind: info.kind, displayName: info.displayName,
                                          storedPath: info.storedPath, webLink: webLink, mime: info.mime, size: info.size, now: now)
                     report.attachments += 1
@@ -172,6 +174,19 @@ final class LegacyImporter {
                     report.missingLocalFiles.append(displayName)
                 }
             }
+        }
+
+        // 全量替换附件目录：先删除旧目录，再移入本次导入的暂存结果
+        let destAttachments = dataDir.appendingPathComponent("attachments", isDirectory: true)
+        let stagedAttachments = stagingDir.appendingPathComponent("attachments", isDirectory: true)
+        try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        if fm.fileExists(atPath: destAttachments.path) {
+            try fm.removeItem(at: destAttachments)
+        }
+        if fm.fileExists(atPath: stagedAttachments.path) {
+            try fm.moveItem(at: stagedAttachments, to: destAttachments)
+        } else {
+            try fm.createDirectory(at: destAttachments, withIntermediateDirectories: true)
         }
         return report
     }
