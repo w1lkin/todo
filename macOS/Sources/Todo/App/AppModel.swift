@@ -63,6 +63,8 @@ final class AppModel {
     var importReport: ImportReport?
     var importProgress: ImportProgress?
     var appearance: String = "system"
+    var myDayThemeColor: String = "blue"
+    var hideMyDayCompleted: Bool = false
 
     init(dataDir: URL? = nil, notificationsEnabled: Bool = true) {
         let defaultDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -107,6 +109,7 @@ final class AppModel {
         env = environment
         _ = try environment.lists.ensureDefaultList()
         appearance = (try environment.settings.string(for: SettingsKey.appearance)) ?? "system"
+        myDayThemeColor = (try environment.settings.string(for: SettingsKey.myDayThemeColor)) ?? "blue"
         if let raw = try environment.settings.string(for: SettingsKey.hiddenSidebarItems) {
             hiddenSidebarItems = Set(raw.split(separator: ",").map(String.init))
         } else {
@@ -312,16 +315,22 @@ final class AppModel {
     func moveList(fromOffsets: IndexSet, toOffset: Int) {
         guard let env else { return }
         let defaultList = lists.first { $0.isDefault }
-        var reorderable = lists.filter { !$0.isDefault && isSidebarItemVisible(SidebarVisibility.list($0.id)) }
+        var reorderable = lists.filter {
+            !$0.isDefault && $0.groupId == nil && isSidebarItemVisible(SidebarVisibility.list($0.id))
+        }
         let moving = fromOffsets.sorted().compactMap { reorderable.indices.contains($0) ? reorderable[$0] : nil }
         fromOffsets.sorted(by: >).forEach { if reorderable.indices.contains($0) { reorderable.remove(at: $0) } }
         let removedBefore = fromOffsets.filter { $0 < toOffset }.count
         let insertIndex = min(max(toOffset - removedBefore, 0), reorderable.count)
         reorderable.insert(contentsOf: moving, at: insertIndex)
+        let groupedVisible = lists.filter {
+            !$0.isDefault && $0.groupId != nil && isSidebarItemVisible(SidebarVisibility.list($0.id))
+        }
         let hidden = lists.filter { !$0.isDefault && !isSidebarItemVisible(SidebarVisibility.list($0.id)) }
         var ordered: [TaskList] = []
         if let defaultList { ordered.append(defaultList) }
         ordered.append(contentsOf: reorderable)
+        ordered.append(contentsOf: groupedVisible)
         ordered.append(contentsOf: hidden)
         do {
             var previous: String?
@@ -373,6 +382,11 @@ final class AppModel {
     func updateAppearance(_ value: String) {
         appearance = value
         try? env?.settings.setString(value, for: SettingsKey.appearance)
+    }
+
+    func setMyDayThemeColor(_ value: String) {
+        myDayThemeColor = value
+        try? env?.settings.setString(value, for: SettingsKey.myDayThemeColor)
     }
 
     func sendTestNotification() {

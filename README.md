@@ -18,7 +18,7 @@ macOS、iOS 与网页版本地待办应用（参考 Microsoft To Do 的功能模
   - `macOS/`：macOS SwiftUI 应用，独立 Swift Package 并依赖 `../TodoCore`
   - `iOS/`：iOS SwiftUI 工程，依赖 `../TodoCore`
   - `web/`：网页版（React + TypeScript + Vite），数据保存在浏览器 `localStorage`
-- 构建 macOS App：`./scripts/build-app.sh`，产物 `Todo.app`（ad-hoc 签名，可拖入 `/Applications` 长期使用）
+- 构建 macOS App：`./scripts/build-app.sh`，产物 `macOS/Todo.app`（ad-hoc 签名，可拖入 `/Applications` 长期使用）
 - 构建 iOS 模拟器：`xcodebuild -project iOS/TodoIOS.xcodeproj -scheme TodoIOS -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`
 - 运行共享核心测试：`swift test --package-path TodoCore`
 - 运行 macOS 测试：`swift test --package-path macOS`

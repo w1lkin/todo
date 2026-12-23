@@ -19,17 +19,21 @@ import {
 import {
   addDaysKey,
   dateKey,
+  dateTimeInputValue,
+  eveningReminder,
   formatCreatedAt,
   formatDateKeyLabel,
   formatReminder,
+  isWorkdays,
+  nextMondayMorning,
   parseDateKey,
   recurrenceLabel,
-  recurrenceUnitLabel,
+  tomorrowMorning,
 } from '../logic'
 import type { TodoAction } from '../store'
 import {
-  RECURRENCE_OPTIONS,
   type Attachment,
+  type Recurrence,
   type RecurrenceType,
   type Step,
   type Task,
@@ -134,6 +138,7 @@ function StepRow({
               }
             }}
             aria-label="步骤"
+            maxLength={200}
           />
           <button type="button" className="step-done-btn" onClick={commit}>
             完成
@@ -173,6 +178,13 @@ export default function TaskDetail({
   const [titleDraft, setTitleDraft] = useState(task?.title ?? '')
   const [newStep, setNewStep] = useState('')
   const [activePopover, setActivePopover] = useState<'due' | 'reminder' | 'repeat' | null>(null)
+  const [reminderPickerOpen, setReminderPickerOpen] = useState(false)
+  const [customizingRepeat, setCustomizingRepeat] = useState(false)
+  const [customRepeat, setCustomRepeat] = useState<Recurrence>({
+    type: 'weekly',
+    interval: 1,
+    daysOfWeek: [],
+  })
   const [fileMenu, setFileMenu] = useState<{ x: number; y: number } | null>(null)
   const [showLinkDialog, setShowLinkDialog] = useState(false)
   const titleRef = useRef<HTMLTextAreaElement>(null)
@@ -185,6 +197,8 @@ export default function TaskDetail({
     setTitleDraft(task?.title ?? '')
     setNewStep('')
     setActivePopover(null)
+    setReminderPickerOpen(false)
+    setCustomizingRepeat(false)
     setFileMenu(null)
     setShowLinkDialog(false)
   }, [taskId])
@@ -210,7 +224,11 @@ export default function TaskDetail({
   useEffect(() => {
     if (!activePopover) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setActivePopover(null)
+      if (event.key === 'Escape') {
+        setActivePopover(null)
+        setReminderPickerOpen(false)
+        setCustomizingRepeat(false)
+      }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -323,15 +341,50 @@ export default function TaskDetail({
   const toggleReminderPopover = () => {
     if (activePopover === 'reminder') {
       setActivePopover(null)
+      setReminderPickerOpen(false)
       return
     }
-    if (!task.reminderAt) {
-      dispatch({
-        type: 'UPDATE_TASK',
-        payload: { id: task.id, patch: { reminderAt: defaultReminderValue(task) } },
-      })
-    }
+    setReminderPickerOpen(false)
     setActivePopover('reminder')
+  }
+
+  const repeatPresets: Array<{ key: string; label: string; rule: Recurrence }> = [
+    { key: 'daily', label: '每天', rule: { type: 'daily', interval: 1, daysOfWeek: [] } },
+    { key: 'weekly', label: '每周', rule: { type: 'weekly', interval: 1, daysOfWeek: [] } },
+    {
+      key: 'workdays',
+      label: '工作日',
+      rule: { type: 'weekly', interval: 1, daysOfWeek: [1, 2, 3, 4, 5] },
+    },
+    { key: 'monthly', label: '每月', rule: { type: 'monthly', interval: 1, daysOfWeek: [] } },
+    { key: 'yearly', label: '每年', rule: { type: 'yearly', interval: 1, daysOfWeek: [] } },
+  ]
+
+  const matchesPreset = (rule: Recurrence, key: string): boolean => {
+    if (rule.type === 'none' || Math.max(1, rule.interval) !== 1) return false
+    if (key === 'workdays') return isWorkdays(rule)
+    if (rule.type !== key) return false
+    return key !== 'weekly' || (rule.daysOfWeek ?? []).length === 0
+  }
+
+  const isCustomRepeat = recurrence.type !== 'none' && !repeatPresets.some((preset) => matchesPreset(recurrence, preset.key))
+
+  const applyPreset = (rule: Recurrence) => {
+    dispatch({
+      type: 'UPDATE_TASK',
+      payload: { id: task.id, patch: { recurrence: rule } },
+    })
+    setCustomizingRepeat(false)
+    setActivePopover(null)
+  }
+
+  const openCustomRepeat = () => {
+    setCustomRepeat({
+      type: recurrence.type === 'none' ? 'weekly' : recurrence.type,
+      interval: Math.max(1, recurrence.interval),
+      daysOfWeek: [...(recurrence.daysOfWeek ?? [])].sort((a, b) => a - b),
+    })
+    setCustomizingRepeat(true)
   }
 
   const fileMenuItems: MenuEntry[] = [
@@ -343,7 +396,15 @@ export default function TaskDetail({
     },
   ]
 
-  const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日']
+  const circleWeekdays: Array<{ day: number; label: string }> = [
+    { day: 7, label: '日' },
+    { day: 1, label: '一' },
+    { day: 2, label: '二' },
+    { day: 3, label: '三' },
+    { day: 4, label: '四' },
+    { day: 5, label: '五' },
+    { day: 6, label: '六' },
+  ]
 
   return (
     <aside className="detail-pane" aria-label="任务详情">
@@ -465,22 +526,111 @@ export default function TaskDetail({
             </button>
             {activePopover === 'reminder' && (
               <div className="popover-panel">
-                <div className="popover-title">提醒</div>
-                {task.reminderAt ? (
+                {reminderPickerOpen ? (
                   <>
-                    <input
-                      type="datetime-local"
-                      className="field-input"
-                      value={task.reminderAt.slice(0, 16)}
-                      onChange={(event) =>
-                        dispatch({
-                          type: 'UPDATE_TASK',
-                          payload: { id: task.id, patch: { reminderAt: event.target.value || null } },
-                        })
-                      }
-                      aria-label="提醒时间"
-                    />
-                    <div className="popover-buttons">
+                    <div className="popover-title">提醒时间</div>
+                    {task.reminderAt ? (
+                      <>
+                        <input
+                          type="datetime-local"
+                          className="field-input"
+                          value={task.reminderAt.slice(0, 16)}
+                          onChange={(event) =>
+                            dispatch({
+                              type: 'UPDATE_TASK',
+                              payload: { id: task.id, patch: { reminderAt: event.target.value || null } },
+                            })
+                          }
+                          aria-label="提醒时间"
+                        />
+                        <div className="popover-buttons">
+                          <button
+                            type="button"
+                            className="popover-btn danger-text"
+                            onClick={() => {
+                              dispatch({
+                                type: 'UPDATE_TASK',
+                                payload: { id: task.id, patch: { reminderAt: null } },
+                              })
+                              setReminderPickerOpen(false)
+                              setActivePopover(null)
+                            }}
+                          >
+                            清除提醒
+                          </button>
+                          <span className="spacer" />
+                          <button
+                            type="button"
+                            className="popover-btn"
+                            onClick={() => {
+                              setReminderPickerOpen(false)
+                              setActivePopover(null)
+                            }}
+                          >
+                            完成
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="popover-btn"
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_TASK',
+                            payload: { id: task.id, patch: { reminderAt: defaultReminderValue(task) } },
+                          })
+                        }
+                      >
+                        添加提醒
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="popover-menu">
+                    {[
+                      { label: '今晚些时候', value: dateTimeInputValue(eveningReminder()) },
+                      { label: '明天', value: dateTimeInputValue(tomorrowMorning()) },
+                      { label: '下周', value: dateTimeInputValue(nextMondayMorning()) },
+                    ].map((option) => (
+                      <button
+                        key={option.label}
+                        type="button"
+                        className="popover-menu-item"
+                        onClick={() => {
+                          dispatch({
+                            type: 'UPDATE_TASK',
+                            payload: { id: task.id, patch: { reminderAt: option.value } },
+                          })
+                          setActivePopover(null)
+                        }}
+                      >
+                        <span>{option.label}</span>
+                        <span className="popover-menu-meta">
+                          {formatReminder(option.value, today)}
+                        </span>
+                      </button>
+                    ))}
+                    <div className="popover-divider" />
+                    <button
+                      type="button"
+                      className="popover-menu-item"
+                      onClick={() => {
+                        if (!task.reminderAt) {
+                          dispatch({
+                            type: 'UPDATE_TASK',
+                            payload: {
+                              id: task.id,
+                              patch: { reminderAt: dateTimeInputValue(eveningReminder()) },
+                            },
+                          })
+                        }
+                        setReminderPickerOpen(true)
+                      }}
+                    >
+                      <span>选择日期和时间</span>
+                    </button>
+                    {task.reminderAt && (
                       <button
                         type="button"
                         className="popover-btn danger-text"
@@ -494,29 +644,8 @@ export default function TaskDetail({
                       >
                         清除提醒
                       </button>
-                      <span className="spacer" />
-                      <button
-                        type="button"
-                        className="popover-btn"
-                        onClick={() => setActivePopover(null)}
-                      >
-                        完成
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="popover-btn"
-                    onClick={() =>
-                      dispatch({
-                        type: 'UPDATE_TASK',
-                        payload: { id: task.id, patch: { reminderAt: defaultReminderValue(task) } },
-                      })
-                    }
-                  >
-                    添加提醒
-                  </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -571,6 +700,21 @@ export default function TaskDetail({
                   >
                     明天
                   </button>
+                  <button
+                    type="button"
+                    className="popover-btn"
+                    onClick={() =>
+                      dispatch({
+                        type: 'UPDATE_TASK',
+                        payload: {
+                          id: task.id,
+                          patch: { dueDate: dateKey(nextMondayMorning(parseDateKey(today))) },
+                        },
+                      })
+                    }
+                  >
+                    下周
+                  </button>
                   <span className="spacer" />
                   {task.dueDate && (
                     <button
@@ -593,7 +737,11 @@ export default function TaskDetail({
             <button
               type="button"
               className="action-row"
-              onClick={() => setActivePopover(activePopover === 'repeat' ? null : 'repeat')}
+              onClick={() => {
+                setReminderPickerOpen(false)
+                setCustomizingRepeat(false)
+                setActivePopover(activePopover === 'repeat' ? null : 'repeat')
+              }}
             >
               <Repeat2 size={13} className="action-icon" aria-hidden="true" />
               <span>
@@ -602,132 +750,153 @@ export default function TaskDetail({
             </button>
             {activePopover === 'repeat' && (
               <div className="popover-panel">
-                <div className="popover-title">重复</div>
-                <select
-                  className="field-input"
-                  value={recurrence.type}
-                  onChange={(event) => {
-                    const type = event.target.value as RecurrenceType
-                    dispatch({
-                      type: 'UPDATE_TASK',
-                      payload: {
-                        id: task.id,
-                        patch: {
-                          recurrence:
-                            type === 'none'
-                              ? { type, interval: 1, daysOfWeek: [] }
-                              : { ...recurrence, type },
-                        },
-                      },
-                    })
-                  }}
-                  aria-label="重复"
-                >
-                  {RECURRENCE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                {recurrence.type !== 'none' && (
+                {customizingRepeat ? (
                   <>
-                    <div className="stepper-row">
-                      <span>
-                        间隔：每 {recurrence.interval} {recurrenceUnitLabel(recurrence.type)}
-                      </span>
-                      <span className="spacer" />
-                      <button
-                        type="button"
-                        className="stepper-btn"
-                        disabled={recurrence.interval <= 1}
-                        onClick={() =>
-                          dispatch({
-                            type: 'UPDATE_TASK',
-                            payload: {
-                              id: task.id,
-                              patch: {
-                                recurrence: {
-                                  ...recurrence,
-                                  interval: Math.max(1, recurrence.interval - 1),
-                                },
-                              },
-                            },
-                          })
-                        }
-                        aria-label="减小间隔"
+                    <div className="popover-title">重复周期…</div>
+                    <div className="custom-repeat-row">
+                      <div className="interval-field">
+                        <button
+                          type="button"
+                          className="stepper-btn"
+                          disabled={customRepeat.interval <= 1}
+                          onClick={() =>
+                            setCustomRepeat((prev) => ({
+                              ...prev,
+                              interval: Math.max(1, prev.interval - 1),
+                            }))
+                          }
+                          aria-label="减小间隔"
+                        >
+                          −
+                        </button>
+                        <span className="interval-value">{customRepeat.interval}</span>
+                        <button
+                          type="button"
+                          className="stepper-btn"
+                          onClick={() =>
+                            setCustomRepeat((prev) => ({
+                              ...prev,
+                              interval: Math.min(365, prev.interval + 1),
+                            }))
+                          }
+                          aria-label="增大间隔"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <select
+                        className="field-input repeat-unit-select"
+                        value={customRepeat.type}
+                        onChange={(event) => {
+                          const type = event.target.value as RecurrenceType
+                          setCustomRepeat((prev) => ({
+                            ...prev,
+                            type,
+                            daysOfWeek: type === 'weekly' ? prev.daysOfWeek : [],
+                          }))
+                        }}
+                        aria-label="重复单位"
                       >
-                        −
-                      </button>
-                      <button
-                        type="button"
-                        className="stepper-btn"
-                        onClick={() =>
-                          dispatch({
-                            type: 'UPDATE_TASK',
-                            payload: {
-                              id: task.id,
-                              patch: {
-                                recurrence: {
-                                  ...recurrence,
-                                  interval: Math.min(365, recurrence.interval + 1),
-                                },
-                              },
-                            },
-                          })
-                        }
-                        aria-label="增大间隔"
-                      >
-                        +
-                      </button>
+                        <option value="daily">天</option>
+                        <option value="weekly">周</option>
+                        <option value="monthly">月</option>
+                        <option value="yearly">年</option>
+                      </select>
                     </div>
-                    {recurrence.type === 'weekly' && (
-                      <div className="weekday-row">
-                        {weekdayLabels.map((label, index) => {
-                          const day = index + 1
-                          const selected = (recurrence.daysOfWeek ?? []).includes(day)
+                    {customRepeat.type === 'weekly' && (
+                      <div className="weekday-circle-row">
+                        {circleWeekdays.map(({ day, label }) => {
+                          const selected = (customRepeat.daysOfWeek ?? []).includes(day)
                           return (
                             <button
                               key={day}
                               type="button"
-                              className={`weekday-btn ${selected ? 'active' : ''}`}
-                              onClick={() => {
-                                const current = recurrence.daysOfWeek ?? []
-                                const next = selected
-                                  ? current.filter((value) => value !== day)
-                                  : [...current, day].sort((a, b) => a - b)
-                                dispatch({
-                                  type: 'UPDATE_TASK',
-                                  payload: {
-                                    id: task.id,
-                                    patch: { recurrence: { ...recurrence, daysOfWeek: next } },
-                                  },
+                              className={`weekday-circle ${selected ? 'active' : ''}`}
+                              onClick={() =>
+                                setCustomRepeat((prev) => {
+                                  const current = prev.daysOfWeek ?? []
+                                  const next = selected
+                                    ? current.filter((value) => value !== day)
+                                    : [...current, day].sort((a, b) => a - b)
+                                  return { ...prev, daysOfWeek: next }
                                 })
-                              }}
+                              }
                               aria-pressed={selected}
                             >
-                              {label}
+                              周{label}
                             </button>
                           )
                         })}
                       </div>
                     )}
-                    <div>
+                    <div className="popover-buttons">
+                      <span className="spacer" />
                       <button
                         type="button"
-                        className="popover-btn danger-text"
-                        onClick={() =>
+                        className="popover-btn"
+                        onClick={() => setCustomizingRepeat(false)}
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        className="popover-btn primary"
+                        onClick={() => {
                           dispatch({
                             type: 'UPDATE_TASK',
                             payload: {
                               id: task.id,
                               patch: {
-                                recurrence: { type: 'none', interval: 1, daysOfWeek: [] },
+                                recurrence: {
+                                  type: customRepeat.type,
+                                  interval: Math.max(1, customRepeat.interval),
+                                  daysOfWeek:
+                                    customRepeat.type === 'weekly'
+                                      ? [...(customRepeat.daysOfWeek ?? [])].sort((a, b) => a - b)
+                                      : [],
+                                },
                               },
                             },
                           })
-                        }
+                          setCustomizingRepeat(false)
+                          setActivePopover(null)
+                        }}
                       >
-                        不再重复
+                        完成
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="popover-title">重复</div>
+                    <div className="popover-menu">
+                      <button
+                        type="button"
+                        className={`popover-menu-item ${recurrence.type === 'none' ? 'active' : ''}`}
+                        onClick={() => applyPreset({ type: 'none', interval: 1, daysOfWeek: [] })}
+                      >
+                        <span>不重复</span>
+                      </button>
+                      {repeatPresets.map((preset) => {
+                        const active = matchesPreset(recurrence, preset.key)
+                        return (
+                          <button
+                            key={preset.key}
+                            type="button"
+                            className={`popover-menu-item ${active ? 'active' : ''}`}
+                            onClick={() => applyPreset(preset.rule)}
+                          >
+                            <span>{preset.label}</span>
+                          </button>
+                        )
+                      })}
+                      <div className="popover-divider" />
+                      <button
+                        type="button"
+                        className={`popover-menu-item ${isCustomRepeat ? 'active' : ''}`}
+                        onClick={openCustomRepeat}
+                      >
+                        <span>自定义…</span>
                       </button>
                     </div>
                   </>

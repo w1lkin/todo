@@ -60,6 +60,18 @@ public enum ListIcon {
         return (icon, name)
     }
 
+    /// 自定义图标输入解析（三端统一规则）：留空 → 默认图标；「📁 工作」取前缀图标；
+    /// 整段为纯 emoji → 取整段；其他输入 → 返回 nil（保持原图标不变）。
+    public static func parseCustomInput(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return defaultIcon }
+        let parsed = split(trimmed)
+        if !parsed.icon.isEmpty { return parsed.icon }
+        let scalars = Array(trimmed.unicodeScalars)
+        if scalars.allSatisfy(isEmojiScalar) { return trimmed }
+        return nil
+    }
+
     private static func isEmojiScalar(_ scalar: UnicodeScalar) -> Bool {
         let v = scalar.value
         if v == 0xFE0F || v == 0xFE0E || v == 0x200D || v == 0x20E3 { return true }

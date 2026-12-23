@@ -32,23 +32,6 @@ extension AppModel {
         catch { errorMessage = error.localizedDescription }
     }
 
-    func reorderSteps(fromOffsets: IndexSet, toOffset: Int) {
-        guard let env else { return }
-        var ids = steps.map(\.id)
-        let moving = fromOffsets.sorted().map { ids[$0] }
-        fromOffsets.sorted(by: >).forEach { ids.remove(at: $0) }
-        let removedBefore = fromOffsets.filter { $0 < toOffset }.count
-        ids.insert(contentsOf: moving, at: toOffset - removedBefore)
-        do {
-            for (index, id) in ids.enumerated() {
-                let after = index > 0 ? ids[index - 1] : nil
-                let before = index < ids.count - 1 ? ids[index + 1] : nil
-                try env.steps.move(id: id, after: after, before: before)
-            }
-            reload()
-        } catch { errorMessage = error.localizedDescription }
-    }
-
     // MARK: 附件
     func pickAttachmentFiles() {
         let panel = NSOpenPanel()

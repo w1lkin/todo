@@ -1,22 +1,69 @@
+import AppKit
 import TodoCore
 import SwiftUI
 
 struct ListBackgroundView: View {
+    var color: String = "blue"
+
+    private struct Palette {
+        let sky: [Color]
+        let far: [Color]
+        let mid: [Color]
+        let near: [Color]
+    }
+
+    private static func rgb(_ color: Color) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
+        let ns = NSColor(color).usingColorSpace(.sRGB) ?? NSColor(color)
+        return (ns.redComponent, ns.greenComponent, ns.blueComponent, ns.alphaComponent)
+    }
+
+    private static func mix(_ a: Color, _ b: Color, _ ratio: CGFloat) -> Color {
+        let t = min(1, max(0, ratio))
+        let (r1, g1, b1, a1) = rgb(a)
+        let (r2, g2, b2, a2) = rgb(b)
+        return Color(red: r1 + (r2 - r1) * t,
+                     green: g1 + (g2 - g1) * t,
+                     blue: b1 + (b2 - b1) * t,
+                     opacity: a1 + (a2 - a1) * t)
+    }
+
+    private static func palette(for name: String) -> Palette {
+        let accent = Color.todoTheme(name)
+        let strong = mix(accent, .black, 0.35)
+        let soft = mix(accent, .white, 0.80)
+        let horizon = Color(red: 0.97, green: 0.92, blue: 0.76)
+        return Palette(
+            sky: [
+                strong,
+                mix(strong, accent, 0.55),
+                accent,
+                mix(accent, .white, 0.55),
+                mix(soft, horizon, 0.42)
+            ],
+            far: [
+                mix(strong, Color(red: 0.11, green: 0.23, blue: 0.33), 0.40),
+                mix(strong, Color(red: 0.06, green: 0.13, blue: 0.20), 0.62)
+            ],
+            mid: [
+                mix(strong, Color(red: 0.08, green: 0.16, blue: 0.25), 0.52),
+                mix(strong, Color(red: 0.04, green: 0.08, blue: 0.13), 0.74)
+            ],
+            near: [
+                mix(strong, Color(red: 0.04, green: 0.09, blue: 0.15), 0.64),
+                mix(strong, Color(red: 0.02, green: 0.04, blue: 0.08), 0.84)
+            ]
+        )
+    }
+
     var body: some View {
+        let palette = Self.palette(for: color)
         Canvas { context, size in
             let w = size.width
             let h = size.height
 
-            let sky = Gradient(colors: [
-                Color(red: 0.13, green: 0.32, blue: 0.45),
-                Color(red: 0.19, green: 0.44, blue: 0.58),
-                Color(red: 0.38, green: 0.63, blue: 0.72),
-                Color(red: 0.72, green: 0.84, blue: 0.82),
-                Color(red: 0.97, green: 0.92, blue: 0.76)
-            ])
             context.fill(
                 Path(CGRect(origin: .zero, size: size)),
-                with: .linearGradient(sky,
+                with: .linearGradient(Gradient(colors: palette.sky),
                                       startPoint: .zero,
                                       endPoint: CGPoint(x: w * 0.55, y: h * 0.68))
             )
@@ -64,10 +111,7 @@ struct ListBackgroundView: View {
             far.addLine(to: CGPoint(x: 0, y: h))
             far.closeSubpath()
             context.fill(far, with: .linearGradient(
-                Gradient(colors: [
-                    Color(red: 0.24, green: 0.42, blue: 0.54),
-                    Color(red: 0.16, green: 0.30, blue: 0.43)
-                ]),
+                Gradient(colors: palette.far),
                 startPoint: CGPoint(x: 0, y: h * 0.53),
                 endPoint: CGPoint(x: 0, y: h * 0.75)))
 
@@ -87,10 +131,7 @@ struct ListBackgroundView: View {
             mid.addLine(to: CGPoint(x: 0, y: h))
             mid.closeSubpath()
             context.fill(mid, with: .linearGradient(
-                Gradient(colors: [
-                    Color(red: 0.20, green: 0.36, blue: 0.48),
-                    Color(red: 0.12, green: 0.24, blue: 0.36)
-                ]),
+                Gradient(colors: palette.mid),
                 startPoint: CGPoint(x: 0, y: h * 0.62),
                 endPoint: CGPoint(x: 0, y: h * 0.85)))
 
@@ -110,10 +151,7 @@ struct ListBackgroundView: View {
             near.addLine(to: CGPoint(x: 0, y: h))
             near.closeSubpath()
             context.fill(near, with: .linearGradient(
-                Gradient(colors: [
-                    Color(red: 0.15, green: 0.28, blue: 0.41),
-                    Color(red: 0.07, green: 0.15, blue: 0.25)
-                ]),
+                Gradient(colors: palette.near),
                 startPoint: CGPoint(x: 0, y: h * 0.76),
                 endPoint: CGPoint(x: 0, y: h)))
 

@@ -89,11 +89,7 @@ export function parseCustomIconInput(raw: string): string {
   const split = splitIcon(trimmed)
   if (split.icon) return split.icon
   const graphemes = segmentGraphemes(trimmed)
-  if (
-    graphemes.length > 0 &&
-    graphemes.length <= 4 &&
-    graphemes.every((grapheme) => isEmojiGrapheme(grapheme))
-  ) {
+  if (graphemes.length > 0 && graphemes.every((grapheme) => isEmojiGrapheme(grapheme))) {
     return trimmed
   }
   return ''
@@ -171,11 +167,48 @@ export function recurrenceUnitLabel(type: RecurrenceType): string {
   }
 }
 
+/** 与 Swift 端一致的重复预设判断：每周、间隔 1 且仅选中周一至周五视为「工作日」。 */
+export function isWorkdays(rule: Recurrence): boolean {
+  if (rule.type !== 'weekly' || Math.max(1, rule.interval) !== 1) return false
+  const days = [...(rule.daysOfWeek ?? [])].sort((a, b) => a - b)
+  return days.length === 5 && days.every((day, index) => day === index + 1)
+}
+
 export function recurrenceLabel(rule: Recurrence): string {
   if (rule.type === 'none') return '不重复'
+  if (isWorkdays(rule)) return '工作日'
   const interval = Math.max(1, rule.interval)
   const unit = recurrenceUnitLabel(rule.type)
+  if (rule.type === 'weekly' && interval === 1 && (rule.daysOfWeek ?? []).length > 0) return '每周'
   return interval > 1 ? `每 ${interval} ${unit}` : `每${unit}`
+}
+
+export function dateTimeInputValue(date: Date): string {
+  return `${dateKey(date)}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+}
+
+/** 提醒快捷项：今晚些时候（今天 18:00，已过则顺延到下一个整点）。 */
+export function eveningReminder(now: Date = new Date()): Date {
+  const evening = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18, 0, 0, 0)
+  if (evening.getTime() > now.getTime()) return evening
+  const next = new Date(now.getTime() + 3_600_000)
+  next.setMinutes(0, 0, 0)
+  return next
+}
+
+export function tomorrowMorning(now: Date = new Date()): Date {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0)
+}
+
+function isoWeekdayOf(date: Date): number {
+  return ((date.getDay() + 6) % 7) + 1
+}
+
+/** 下周一 09:00（若今天就是周一则取下一周）。 */
+export function nextMondayMorning(now: Date = new Date()): Date {
+  let ahead = (8 - isoWeekdayOf(now)) % 7
+  if (ahead === 0) ahead = 7
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead, 9, 0, 0, 0)
 }
 
 export function nextDueDate(anchorKey: string, rule: Recurrence, todayKey: string): string {
@@ -187,10 +220,29 @@ export function nextDueDate(anchorKey: string, rule: Recurrence, todayKey: strin
       return addDaysKey(anchorKey, steps * interval)
     }
     case 'weekly': {
-      const weeks = Math.floor(diffDays(anchorKey, threshold) / (7 * interval))
-      let candidate = addDaysKey(anchorKey, Math.max(1, weeks) * 7 * interval)
-      while (candidate <= threshold) candidate = addDaysKey(candidate, 7 * interval)
-      return candidate
+      // 与 Swift RecurrenceService 对齐：以周一为一周起点，按 interval 周递进，
+      // daysOfWeek 为空时沿用基准日的星期几，否则取规则指定的星期集合。
+      const isoWeekday = (key: string) => {
+        const date = parseDateKey(key)
+        return ((date.getDay() + 6) % 7) + 1
+      }
+      const startOfWeek = (key: string) => addDaysKey(key, -(isoWeekday(key) - 1))
+      const days = rule.daysOfWeek && rule.daysOfWeek.length > 0
+        ? rule.daysOfWeek
+        : [isoWeekday(anchorKey)]
+      const anchorWeekStart = startOfWeek(anchorKey)
+      let candidate = anchorKey
+      while (true) {
+        candidate = addDaysKey(candidate, 1)
+        const weeks = Math.floor(diffDays(anchorWeekStart, startOfWeek(candidate)) / 7)
+        if (
+          candidate > threshold &&
+          weeks % interval === 0 &&
+          days.includes(isoWeekday(candidate))
+        ) {
+          return candidate
+        }
+      }
     }
     case 'monthly': {
       const [ay, am] = anchorKey.split('-').map(Number)

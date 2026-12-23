@@ -5,6 +5,7 @@ public enum SettingsKey {
     public static let lastBackupAt = "last_backup_at"
     public static let legacyImportDone = "legacy_import_done"
     public static let hiddenSidebarItems = "hidden_sidebar_items"
+    public static let myDayThemeColor = "my_day_theme_color"
 }
 
 public enum SidebarVisibility {

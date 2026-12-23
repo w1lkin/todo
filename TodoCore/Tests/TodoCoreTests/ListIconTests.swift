@@ -16,6 +16,14 @@ final class ListIconTests: XCTestCase {
         assertSplit("", icon: "", name: "")
     }
 
+    func testParseCustomInputUnifiesRules() {
+        XCTAssertEqual(ListIcon.parseCustomInput("   "), ListIcon.defaultIcon)
+        XCTAssertEqual(ListIcon.parseCustomInput("📁 工作"), "📁")
+        XCTAssertEqual(ListIcon.parseCustomInput("🚀"), "🚀")
+        XCTAssertEqual(ListIcon.parseCustomInput("😀😀😀😀😀"), "😀😀😀😀😀")
+        XCTAssertNil(ListIcon.parseCustomInput("工作"))
+    }
+
     private func assertSplit(_ raw: String, icon: String, name: String,
                              file: StaticString = #filePath, line: UInt = #line) {
         let result = ListIcon.split(raw)

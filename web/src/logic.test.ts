@@ -3,15 +3,21 @@ import {
   allTags,
   buildTaskView,
   dateKey,
+  dateTimeInputValue,
+  eveningReminder,
+  isWorkdays,
   listIncompleteCounts,
   nextDueDate,
+  nextMondayMorning,
   parseCustomIconInput,
   parseSelection,
   plannedGroupsFor,
+  recurrenceLabel,
   smartSelection,
   sortTasksForList,
   splitIcon,
   tagsIn,
+  tomorrowMorning,
   visibleSmartViews,
   visibleTasksFor,
 } from './logic'
@@ -56,6 +62,34 @@ describe('recurrence', () => {
       '2026-02-28',
     )
   })
+
+  it('respects weekly daysOfWeek and intervals like the Swift RecurrenceService', () => {
+    // 2026-12-21 是周一；规则为每周三、周五，今天为周三 → 下一次是周五 12-25
+    expect(
+      nextDueDate('2026-12-21', { type: 'weekly', interval: 1, daysOfWeek: [3, 5] }, '2026-12-23'),
+    ).toBe('2026-12-25')
+    // 每 2 周：本周已过，下一次在第 2 周的周三 2027-01-06
+    expect(
+      nextDueDate('2026-12-21', { type: 'weekly', interval: 2, daysOfWeek: [3] }, '2026-12-23'),
+    ).toBe('2027-01-06')
+  })
+
+  it('labels workdays and custom intervals', () => {
+    const workdays = { type: 'weekly' as const, interval: 1, daysOfWeek: [1, 2, 3, 4, 5] }
+    expect(isWorkdays(workdays)).toBe(true)
+    expect(recurrenceLabel(workdays)).toBe('工作日')
+    expect(recurrenceLabel({ type: 'weekly', interval: 1, daysOfWeek: [] })).toBe('每周')
+    expect(recurrenceLabel({ type: 'weekly', interval: 2, daysOfWeek: [1, 2] })).toBe('每 2 周')
+  })
+
+  it('computes reminder quick options matching the reference', () => {
+    const afternoon = new Date(2026, 11, 23, 14, 55)
+    expect(dateTimeInputValue(eveningReminder(afternoon))).toBe('2026-12-23T18:00')
+    const night = new Date(2026, 11, 23, 19, 20)
+    expect(dateTimeInputValue(eveningReminder(night))).toBe('2026-12-23T20:00')
+    expect(dateTimeInputValue(tomorrowMorning(afternoon))).toBe('2026-12-24T09:00')
+    expect(dateTimeInputValue(nextMondayMorning(afternoon))).toBe('2026-12-28T09:00')
+  })
 })
 
 describe('todoReducer', () => {
@@ -71,6 +105,25 @@ describe('todoReducer', () => {
     expect(state.tasks[1].myDayDate).toBe('2026-12-23')
     expect(state.tasks[0].myDayDate).toBeNull()
     expect(state.tasks[0].position).toBeLessThan(state.tasks[1].position)
+  })
+
+  it('shows new tasks at the top for descending lists like macOS', () => {
+    let state = createInitialState()
+    const listId = state.lists[0].id
+    state = run(state, { type: 'ADD_LIST', payload: { id: 'desc', name: '降序' } })
+    state = run(state, {
+      type: 'UPDATE_LIST',
+      payload: { id: 'desc', patch: { sortDirection: 'desc' } },
+    })
+    state = run(state, { type: 'ADD_TASK', payload: { title: '一', listId: 'desc' } })
+    state = run(state, { type: 'ADD_TASK', payload: { title: '二', listId: 'desc' } })
+    const list = state.lists.find((item) => item.id === 'desc')!
+    const ordered = sortTasksForList(
+      state.tasks.filter((task) => task.listId === list.id),
+      list,
+    )
+    expect(ordered.map((task) => task.title)).toEqual(['二', '一'])
+    expect(listId).not.toBe('desc')
   })
 
   it('creates the next recurring instance and resets copied steps', () => {
@@ -188,6 +241,7 @@ describe('selectors', () => {
     expect(tagsIn('写 #测试 报告 #TODO #测试')).toEqual(['测试', 'todo'])
     expect(parseCustomIconInput('')).toBe('📋')
     expect(parseCustomIconInput('🚀')).toBe('🚀')
+    expect(parseCustomIconInput('😀😀😀😀😀')).toBe('😀😀😀😀😀')
     expect(parseCustomIconInput('📁 工作')).toBe('📁')
     expect(parseCustomIconInput('工作')).toBe('')
 

@@ -26,6 +26,12 @@ extension Color {
 }
 
 enum ThemeColors {
+    static let palette: [(key: String, label: String)] = [
+        ("blue", "蓝色"), ("purple", "紫色"), ("green", "绿色"), ("red", "红色"),
+        ("orange", "橙色"), ("yellow", "黄色"), ("teal", "青色"), ("pink", "粉色"),
+        ("brown", "棕色"), ("gray", "灰色")
+    ]
+
     static func icon(for name: String) -> String {
         ListIcon.themeIcon(for: name)
     }

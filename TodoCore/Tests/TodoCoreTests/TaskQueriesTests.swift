@@ -68,6 +68,14 @@ final class TaskQueriesTests: XCTestCase {
         XCTAssertEqual(try tasks.allTagNames(), ["工作", "生活"])
     }
 
+    func testAllTagNamesOnlyIncludesActiveTasks() throws {
+        let active = try tasks.create(title: "保留 #保留", listId: listId)
+        let removed = try tasks.create(title: "删除 #临时", listId: listId)
+        _ = active
+        try tasks.delete(id: removed.id, now: Date())
+        XCTAssertEqual(try tasks.allTagNames(), ["保留"])
+    }
+
     func testCompletedSectionAndAllOrdered() throws {
         var done = try tasks.create(title: "已办", listId: listId)
         done.completedAt = Date()

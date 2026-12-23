@@ -43,6 +43,7 @@ struct AppCommands: Commands {
             Divider()
 
             Button("撤销删除") { model.undoDelete() }
+                .keyboardShortcut("z", modifiers: .command)
                 .disabled(model.undo == nil)
         }
     }

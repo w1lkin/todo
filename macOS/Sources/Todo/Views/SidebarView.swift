@@ -171,6 +171,7 @@ struct SidebarView: View {
             .textFieldStyle(.plain)
             .font(.system(size: 12))
             .focused($searchFocus)
+            .onExitCommand { model.clearSearch() }
             if !model.searchText.isEmpty || model.searched {
                 Button { model.clearSearch() } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -302,6 +303,15 @@ struct SidebarView: View {
             Button("自定义图标…") { changeIconPrompt(list) }
             Button("恢复默认图标") {
                 model.updateList(id: list.id) { $0.icon = ListIcon.defaultIcon }
+            }
+        }
+        Menu("更改颜色") {
+            ForEach(ThemeColors.palette, id: \.key) { item in
+                Button {
+                    model.updateList(id: list.id) { $0.themeColor = item.key }
+                } label: {
+                    Label(item.label, systemImage: list.themeColor == item.key ? "checkmark.circle.fill" : "circle")
+                }
             }
         }
         Menu("移动到分组") {
@@ -456,9 +466,7 @@ struct SidebarView: View {
         field.stringValue = list.displayIcon
         alert.accessoryView = field
         if alert.runModal() == .alertFirstButtonReturn {
-            let raw = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let icon = raw.isEmpty ? ListIcon.defaultIcon : ListIcon.split(raw).icon
-            guard !icon.isEmpty else { return }
+            guard let icon = ListIcon.parseCustomInput(field.stringValue) else { return }
             model.updateList(id: list.id) { $0.icon = icon }
         }
     }

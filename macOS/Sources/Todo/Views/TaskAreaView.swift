@@ -1,3 +1,4 @@
+import AppKit
 import TodoCore
 import SwiftUI
 
@@ -17,7 +18,7 @@ struct TaskAreaView: View {
     var body: some View {
         ZStack {
             if isThemedList {
-                ListBackgroundView()
+                ListBackgroundView(color: themeColorName)
             } else {
                 Color(nsColor: .windowBackgroundColor)
                     .ignoresSafeArea()
@@ -63,6 +64,9 @@ struct TaskAreaView: View {
                 Spacer(minLength: 8)
                 if let list = listForSelection {
                     headerMenu(list)
+                } else if case .myDay = model.selection {
+                    myDayThemeMenu
+                    myDayMoreMenu
                 }
             }
             if let list = listForSelection, list.sortOrder != .position {
@@ -79,6 +83,74 @@ struct TaskAreaView: View {
             return model.lists.first { $0.id == id }
         }
         return nil
+    }
+
+    private var themeColorName: String {
+        if let list = listForSelection { return list.themeColor }
+        if case .myDay = model.selection { return model.myDayThemeColor }
+        return "blue"
+    }
+
+    private func headerIconStyle(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(isThemedList ? Color.white : Color.secondary)
+            .frame(width: 30, height: 25)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(isThemedList ? Color.black.opacity(0.38) : Color.primary.opacity(0.06))
+            )
+    }
+
+    private var myDayThemeMenu: some View {
+        Menu {
+            ForEach(ThemeColors.palette, id: \.key) { item in
+                Button {
+                    model.setMyDayThemeColor(item.key)
+                } label: {
+                    Label(item.label, systemImage: model.myDayThemeColor == item.key ? "checkmark" : "")
+                }
+            }
+        } label: {
+            headerIconStyle("sun.max")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("更改主题")
+    }
+
+    private var myDayMoreMenu: some View {
+        Menu {
+            Menu("更改主题…") {
+                ForEach(ThemeColors.palette, id: \.key) { item in
+                    Button {
+                        model.setMyDayThemeColor(item.key)
+                    } label: {
+                        Label(item.label, systemImage: model.myDayThemeColor == item.key ? "checkmark" : "")
+                    }
+                }
+            }
+            Button(model.hideMyDayCompleted ? "显示已完成任务" : "隐藏已完成任务") {
+                model.hideMyDayCompleted.toggle()
+            }
+            Divider()
+            Button("打印此列表") { Self.printWindow() }
+        } label: {
+            headerIconStyle("ellipsis")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("我的一天选项")
+    }
+
+    private static func printWindow() {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let view = window.contentView else { return }
+        let operation = NSPrintOperation(view: view, printInfo: NSPrintInfo.shared)
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        operation.run()
     }
 
     private var headerIcon: String? {
@@ -264,7 +336,8 @@ struct TaskListView: View {
                 row(task)
             }
             .onMove { from, to in model.moveTasks(fromOffsets: from, toOffset: to) }
-            if !model.completedTasks.isEmpty {
+
+            if !model.completedTasks.isEmpty && !isMyDayCompletedHidden {
                 Section {
                     if showCompletedSection {
                         ForEach(model.completedTasks) { task in
@@ -323,6 +396,12 @@ struct TaskListView: View {
         default: return true
         }
     }
+
+    private var isMyDayCompletedHidden: Bool {
+        guard model.hideMyDayCompleted else { return false }
+        if case .myDay = model.selection { return true }
+        return false
+    }
 }
 
 struct TaskRowView: View {
@@ -354,7 +433,13 @@ struct TaskRowView: View {
                         .font(.system(size: 13))
                         .focused($focused)
                         .onSubmit(commit)
-                        .onExitCommand { editing = false }
+                        .onChange(of: focused) { _, isFocused in
+                            if !isFocused { commit() }
+                        }
+                        .onExitCommand {
+                            draft = task.title
+                            editing = false
+                        }
                 } else {
                     Text(task.title.isEmpty ? "未命名任务" : task.title)
                         .font(.system(size: 13))
@@ -456,8 +541,13 @@ struct TaskRowView: View {
 
     private func commit() {
         editing = false
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty, trimmed != task.title {
+        let trimmed = String(draft.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+        guard !trimmed.isEmpty else {
+            draft = task.title
+            return
+        }
+        draft = trimmed
+        if trimmed != task.title {
             model.updateTaskTitle(taskId: task.id, title: trimmed)
         }
     }

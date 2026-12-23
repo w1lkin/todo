@@ -25,6 +25,7 @@ import {
   Repeat2,
   Search,
   Star,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react'
@@ -43,14 +44,18 @@ import {
 import {
   LIST_SORT_OPTIONS,
   SMART_VIEWS,
+  THEMES,
+  THEME_ORDER,
   type AppState,
   type Attachment,
   type SortDirection,
   type Step,
   type Task,
+  type ThemeColor,
   type TodoList,
 } from '../types'
 import ContextMenu, { type MenuEntry } from './ContextMenu'
+import ListBackground from './ListBackground'
 
 interface TaskAreaProps {
   state: AppState
@@ -73,6 +78,7 @@ interface TaskAreaProps {
   onReorderTasks: (orderedIds: string[], direction: SortDirection) => void
   onAddTasks: (titles: string[]) => void
   onUpdateList: (id: string, patch: Partial<TodoList>) => void
+  onUpdateMyDayColor: (color: ThemeColor) => void
   onTagFilter: (tag: string | null) => void
   onBatchComplete: () => void
   onBatchAddToMyDay: () => void
@@ -642,6 +648,7 @@ export default function TaskArea({
   onReorderTasks,
   onAddTasks,
   onUpdateList,
+  onUpdateMyDayColor,
   onTagFilter,
   onBatchComplete,
   onBatchAddToMyDay,
@@ -665,6 +672,7 @@ export default function TaskArea({
     y: number
     items: MenuEntry[]
   } | null>(null)
+  const [hideMyDayCompleted, setHideMyDayCompleted] = useState(false)
   const addInputRef = useRef<HTMLInputElement>(null)
 
   const parsed = parseSelection(selection)
@@ -690,6 +698,11 @@ export default function TaskArea({
       : (SMART_TITLES[parsed.view] ?? SMART_VIEWS[0].label)
 
   const tags = useMemo(() => allTags(state), [state])
+  const themedColor: ThemeColor | null = !themed
+    ? null
+    : parsed.kind === 'list'
+      ? (currentList?.color ?? 'blue')
+      : state.myDayColor
 
   useEffect(() => {
     if (focusAddTick > 0 && showsAddField) addInputRef.current?.focus()
@@ -736,6 +749,42 @@ export default function TaskArea({
       },
     ]
     setHeaderMenu({ x: rect.right - 196, y: rect.bottom + 4, items })
+  }
+
+  const themeMenuItems = (): MenuEntry[] =>
+    THEME_ORDER.map((color) => ({
+      label: THEMES[color].label,
+      checked: state.myDayColor === color,
+      action: () => onUpdateMyDayColor(color),
+    }))
+
+  const openMyDayThemeMenu = (event: ReactMouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const rect = event.currentTarget.getBoundingClientRect()
+    setHeaderMenu({ x: rect.right - 196, y: rect.bottom + 4, items: themeMenuItems() })
+  }
+
+  const openMyDayHeaderMenu = (event: ReactMouseEvent) => {
+    if (!currentList) {
+      event.preventDefault()
+      event.stopPropagation()
+      const rect = event.currentTarget.getBoundingClientRect()
+      setHeaderMenu({
+        x: rect.right - 196,
+        y: rect.bottom + 4,
+        items: [
+          { label: '更改主题…', submenu: themeMenuItems() },
+          {
+            label: hideMyDayCompleted ? '显示已完成任务' : '隐藏已完成任务',
+            action: () => setHideMyDayCompleted((value) => !value),
+          },
+          { label: '打印此列表', action: () => window.print() },
+        ],
+      })
+      return
+    }
+    openListHeaderMenu(event)
   }
 
   const openSortMenu = (event: ReactMouseEvent) => {
@@ -823,7 +872,7 @@ export default function TaskArea({
 
   return (
     <div className={`task-column ${themed ? 'themed' : ''} ${isSearch ? 'searching' : ''}`}>
-      {themed && <div className="list-background" aria-hidden="true" />}
+      {themed && <ListBackground color={themedColor ?? 'blue'} />}
       <div className="task-inner">
         <header className="task-header">
           <div className="task-header-row">
@@ -842,11 +891,22 @@ export default function TaskArea({
             )}
             <h1>{title}</h1>
             <span className="spacer" />
-            {currentList && (
+            {isMyDay && (
               <button
                 type="button"
                 className="header-menu-btn"
-                onClick={openListHeaderMenu}
+                onClick={openMyDayThemeMenu}
+                aria-label="更改主题"
+                title="更改主题"
+              >
+                <Sun size={15} />
+              </button>
+            )}
+            {(currentList || isMyDay) && (
+              <button
+                type="button"
+                className="header-menu-btn"
+                onClick={isMyDay ? openMyDayHeaderMenu : openListHeaderMenu}
                 aria-label="列表选项"
                 title="列表选项"
               >
@@ -1050,9 +1110,9 @@ export default function TaskArea({
             )
           ) : (
             <TaskListView
-              key={selection}
+              key={`${selection}-${hideMyDayCompleted}`}
               tasks={view.tasks}
-              completedTasks={view.completed}
+              completedTasks={isMyDay && hideMyDayCompleted ? [] : view.completed}
               showListName={parsed.kind !== 'list'}
               canReorder={canReorder}
               onReorder={handleReorder}

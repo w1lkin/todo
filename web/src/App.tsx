@@ -388,6 +388,11 @@ export default function App() {
         throw new Error('invalid backup')
       }
       const next = normalizeState(raw)
+      try {
+        localStorage.setItem('todo-web-pre-import-backup', JSON.stringify(state))
+      } catch {
+        // 浏览器存储不可用时仍允许继续导入
+      }
       setConfirm({ kind: 'import', nextState: next })
     } catch {
       setErrorMessage('文件不是有效的 Todo 备份')
@@ -420,6 +425,11 @@ export default function App() {
         (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
       const mod = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
+      if (mod && !event.altKey && !event.shiftKey && key === 'z' && !editable) {
+        event.preventDefault()
+        handleUndoDelete()
+        return
+      }
       if (mod && !event.altKey && key === 'n') {
         event.preventDefault()
         if (event.shiftKey) setNewListTick((value) => value + 1)
@@ -534,6 +544,9 @@ export default function App() {
         }
         onAddTasks={handleAddTasks}
         onUpdateList={handleUpdateList}
+        onUpdateMyDayColor={(color) =>
+          dispatch({ type: 'SET_MY_DAY_COLOR', payload: { color } })
+        }
         onTagFilter={setTagFilter}
         onBatchComplete={handleBatchComplete}
         onBatchAddToMyDay={handleBatchAddToMyDay}
@@ -636,7 +649,7 @@ export default function App() {
       {confirm && confirm.kind === 'import' && (
         <ConfirmDialog
           title="导入备份"
-          message="导入会覆盖当前浏览器中的所有数据，确定继续吗？"
+          message="导入会覆盖当前浏览器中的所有数据，确定继续吗？（导入前已自动留存当前数据快照）"
           actions={[
             { label: '导入并覆盖当前数据', kind: 'danger', onClick: handleConfirmImport },
             { label: '取消', kind: 'cancel', onClick: () => setConfirm(null) },

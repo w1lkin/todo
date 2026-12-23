@@ -27,6 +27,8 @@ import {
 import {
   DEFAULT_ICON,
   ICON_PRESETS,
+  THEMES,
+  THEME_ORDER,
   type AppState,
   type ListGroup,
   type SmartView,
@@ -191,6 +193,14 @@ export default function Sidebar({
           { label: '自定义图标…', action: () => onCustomIconRequest(list) },
           { label: '恢复默认图标', action: () => onUpdateList(list.id, { icon: DEFAULT_ICON }) },
         ],
+      },
+      {
+        label: '更改颜色',
+        submenu: THEME_ORDER.map((color) => ({
+          label: THEMES[color].label,
+          checked: list.color === color,
+          action: () => onUpdateList(list.id, { color }),
+        })),
       },
       {
         label: '移动到分组',

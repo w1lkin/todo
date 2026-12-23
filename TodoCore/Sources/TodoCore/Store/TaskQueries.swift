@@ -152,6 +152,11 @@ extension TaskRepository {
     }
 
     public func allTagNames() throws -> [String] {
-        try db.query("SELECT name FROM tags ORDER BY name;").compactMap { $0["name"] as? String }
+        try db.query("""
+            SELECT DISTINCT g.name AS name FROM tags g
+            JOIN task_tags tt ON tt.tag_id = g.id
+            JOIN tasks t ON t.id = tt.task_id AND t.deleted_at IS NULL
+            ORDER BY g.name;
+            """).compactMap { $0["name"] as? String }
     }
 }

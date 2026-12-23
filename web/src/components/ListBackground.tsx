@@ -1,3 +1,5 @@
+import { THEMES, type ThemeColor } from '../types'
+
 const STARS = (() => {
   let seed = 20261222
   const next = () => {
@@ -12,7 +14,43 @@ const STARS = (() => {
   }))
 })()
 
-export default function ListBackground() {
+function parseHex(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '')
+  const full = clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean
+  const value = Number.parseInt(full || '000000', 16)
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
+}
+
+function mix(from: string, to: string, ratio: number): string {
+  const [r1, g1, b1] = parseHex(from)
+  const [r2, g2, b2] = parseHex(to)
+  const t = Math.min(1, Math.max(0, ratio))
+  const toHex = (v: number) => Math.round(v).toString(16).padStart(2, '0')
+  return `#${toHex(r1 + (r2 - r1) * t)}${toHex(g1 + (g2 - g1) * t)}${toHex(b1 + (b2 - b1) * t)}`
+}
+
+function palette(color: ThemeColor) {
+  const theme = THEMES[color] ?? THEMES.blue
+  const accent = theme.accent
+  const strong = theme.accentStrong
+  return {
+    sky: [
+      strong,
+      mix(strong, accent, 0.55),
+      accent,
+      mix(accent, '#ffffff', 0.55),
+      mix(theme.soft, '#f7ebc2', 0.42),
+    ],
+    far: [mix(strong, '#1d3a55', 0.4), mix(strong, '#0f2033', 0.62)],
+    mid: [mix(strong, '#14293f', 0.52), mix(strong, '#091522', 0.74)],
+    near: [mix(strong, '#0b1626', 0.64), mix(strong, '#050b14', 0.84)],
+  }
+}
+
+export default function ListBackground({ color = 'blue' }: { color?: ThemeColor }) {
+  const { sky, far, mid, near } = palette(color)
   return (
     <svg
       className="list-background"
@@ -22,27 +60,27 @@ export default function ListBackground() {
     >
       <defs>
         <linearGradient id="todo-sky" x1="0" y1="0" x2="550" y2="544" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#215273" />
-          <stop offset="0.42" stopColor="#307094" />
-          <stop offset="0.72" stopColor="#61a1b8" />
-          <stop offset="0.88" stopColor="#b8d6d1" />
-          <stop offset="1" stopColor="#f7ebc2" />
+          <stop offset="0" stopColor={sky[0]} />
+          <stop offset="0.42" stopColor={sky[1]} />
+          <stop offset="0.72" stopColor={sky[2]} />
+          <stop offset="0.88" stopColor={sky[3]} />
+          <stop offset="1" stopColor={sky[4]} />
         </linearGradient>
         <radialGradient id="todo-glow" cx="0.5" cy="0.5" r="0.5">
           <stop offset="0" stopColor="#ffedb8" stopOpacity="0.8" />
           <stop offset="1" stopColor="#ffedb8" stopOpacity="0" />
         </radialGradient>
         <linearGradient id="todo-far" x1="0" y1="424" x2="0" y2="600" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#3d6b8a" />
-          <stop offset="1" stopColor="#294d6e" />
+          <stop offset="0" stopColor={far[0]} />
+          <stop offset="1" stopColor={far[1]} />
         </linearGradient>
         <linearGradient id="todo-mid" x1="0" y1="496" x2="0" y2="680" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#335c7a" />
-          <stop offset="1" stopColor="#1f3d5c" />
+          <stop offset="0" stopColor={mid[0]} />
+          <stop offset="1" stopColor={mid[1]} />
         </linearGradient>
         <linearGradient id="todo-near" x1="0" y1="608" x2="0" y2="800" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#264769" />
-          <stop offset="1" stopColor="#12263f" />
+          <stop offset="0" stopColor={near[0]} />
+          <stop offset="1" stopColor={near[1]} />
         </linearGradient>
       </defs>
       <rect width="1000" height="800" fill="url(#todo-sky)" />

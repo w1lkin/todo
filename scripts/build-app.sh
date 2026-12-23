@@ -6,7 +6,7 @@ cd "$MACOS_DIR"
 swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
 cd "$ROOT"
-APP_DIR="$ROOT/Todo.app"
+APP_DIR="$ROOT/macOS/Todo.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 swift "$ROOT/scripts/make-icon.swift" "$ROOT/.icon-build"

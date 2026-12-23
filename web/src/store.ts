@@ -49,6 +49,7 @@ export function createInitialState(): AppState {
     attachments: [],
     hiddenSidebarItems: [...DEFAULT_HIDDEN_SIDEBAR_ITEMS],
     appearance: 'system',
+    myDayColor: 'blue',
   }
 }
 
@@ -252,6 +253,7 @@ export function normalizeState(raw: unknown): AppState {
     attachments,
     hiddenSidebarItems: Array.from(new Set(hiddenRaw)),
     appearance: normalizeAppearance(raw.appearance),
+    myDayColor: normalizeColor(raw.myDayColor),
   }
 }
 
@@ -371,6 +373,7 @@ export type TodoAction =
     }
   | { type: 'DELETE_GROUP'; payload: { id: string } }
   | { type: 'SET_APPEARANCE'; payload: { appearance: Appearance } }
+  | { type: 'SET_MY_DAY_COLOR'; payload: { color: ThemeColor } }
   | { type: 'SET_SIDEBAR_VISIBLE'; payload: { token: string; visible: boolean } }
   | { type: 'IMPORT_STATE'; payload: AppState }
 
@@ -425,6 +428,10 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
       const myDayDate = action.payload.addToMyDay
         ? (action.payload.myDayDate ?? dateKey())
         : null
+      const position =
+        list.sortDirection === 'desc'
+          ? nextBottomPosition(state.tasks, list.id)
+          : nextTopPosition(state.tasks, list.id)
       const task: Task = {
         id: uid(),
         listId: list.id,
@@ -437,7 +444,7 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
         recurrence: { type: 'none', interval: 1, daysOfWeek: [] },
         myDayDate,
         myDayPosition: myDayDate ? nextMyDayPosition(state.tasks, myDayDate) : null,
-        position: nextTopPosition(state.tasks, list.id),
+        position,
         createdAt: now,
         updatedAt: now,
       }
@@ -936,6 +943,10 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
 
     case 'SET_APPEARANCE': {
       return { ...state, appearance: normalizeAppearance(action.payload.appearance) }
+    }
+
+    case 'SET_MY_DAY_COLOR': {
+      return { ...state, myDayColor: normalizeColor(action.payload.color) }
     }
 
     case 'SET_SIDEBAR_VISIBLE': {

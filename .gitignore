@@ -10,6 +10,9 @@ xcuserdata/
 *.xcuserstate
 node_modules/
 dist/
-Todo.app/
+macOS/Todo.app/
 .superpowers/
 .icon-build/
+TodoCore/build/
+iOS/build/
+iOS/TodoIOS.xcodeproj/-Xcc/

@@ -246,6 +246,7 @@ export interface AppState {
   attachments: Attachment[]
   hiddenSidebarItems: string[]
   appearance: Appearance
+  myDayColor: ThemeColor
 }
 
 export const DEFAULT_ICON = '📋'
