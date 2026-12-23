@@ -8,6 +8,8 @@ DerivedData/
 !iOS/TodoIOS.xcodeproj/**
 xcuserdata/
 *.xcuserstate
+node_modules/
+dist/
 Todo.app/
 .superpowers/
 .icon-build/
