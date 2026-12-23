@@ -71,16 +71,16 @@ struct TodoWidget: Widget {
 private enum WidgetTheme {
     static func accent(_ name: String) -> Color {
         switch name {
-        case "green": return Color(red: 0.13, green: 0.66, blue: 0.38)
-        case "purple": return Color(red: 0.52, green: 0.36, blue: 0.90)
-        case "red": return Color(red: 0.90, green: 0.26, blue: 0.27)
-        case "orange": return Color(red: 0.96, green: 0.54, blue: 0.16)
-        case "yellow": return Color(red: 0.95, green: 0.72, blue: 0.13)
-        case "teal": return Color(red: 0.10, green: 0.64, blue: 0.66)
-        case "pink": return Color(red: 0.92, green: 0.36, blue: 0.62)
-        case "brown": return Color(red: 0.58, green: 0.42, blue: 0.30)
-        case "gray": return Color(red: 0.55, green: 0.58, blue: 0.62)
-        default: return Color(red: 0.15, green: 0.45, blue: 0.93)
+        case "green": return Color(red: 12 / 255, green: 142 / 255, blue: 90 / 255)
+        case "purple": return Color(red: 124 / 255, green: 58 / 255, blue: 237 / 255)
+        case "red": return Color(red: 220 / 255, green: 59 / 255, blue: 59 / 255)
+        case "orange": return Color(red: 229 / 255, green: 116 / 255, blue: 24 / 255)
+        case "yellow": return Color(red: 201 / 255, green: 149 / 255, blue: 6 / 255)
+        case "teal": return Color(red: 15 / 255, green: 140 / 255, blue: 148 / 255)
+        case "pink": return Color(red: 214 / 255, green: 66 / 255, blue: 140 / 255)
+        case "brown": return Color(red: 138 / 255, green: 101 / 255, blue: 70 / 255)
+        case "gray": return Color(red: 107 / 255, green: 114 / 255, blue: 128 / 255)
+        default: return Color(red: 11 / 255, green: 110 / 255, blue: 243 / 255)
         }
     }
 

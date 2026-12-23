@@ -4,6 +4,7 @@ import AppKit
 
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
     @State private var newListName = ""
     @State private var isAddingList = false
     @FocusState private var newListFocused: Bool
@@ -57,7 +58,7 @@ struct SidebarView: View {
                         smartRow("计划", icon: "calendar", selection: .planned)
                     }
                     if model.isSidebarItemVisible(SidebarVisibility.all) {
-                        smartRow("所有", icon: "tray.full", selection: .all)
+                        smartRow("所有", icon: "infinity", selection: .all)
                     }
                     if model.isSidebarItemVisible(SidebarVisibility.completed) {
                         smartRow("已完成", icon: "checkmark.circle", selection: .completed)
@@ -77,8 +78,14 @@ struct SidebarView: View {
                         listRow(list)
                             .tag(SidebarSelection.list(list.id))
                             .contextMenu { listMenu(list) }
+                            .draggable(list.id)
+                            .dropDestination(for: String.self) { items, _ in
+                                guard let moving = items.first, moving != list.id,
+                                      model.lists.contains(where: { $0.id == moving }) else { return false }
+                                model.reorderList(movingId: moving, targetId: list.id)
+                                return true
+                            }
                     }
-                    .onMove { from, to in model.moveList(fromOffsets: from, toOffset: to) }
 
                     ForEach(model.groups) { group in
                         groupHeader(group)
@@ -144,7 +151,7 @@ struct SidebarView: View {
             .frame(width: 34, height: 34)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(Self.userName)
+                Text("Todo")
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                 Text("本地待办")
@@ -153,6 +160,16 @@ struct SidebarView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            Button {
+                openSettings()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+            .help("设置")
         }
         .padding(.horizontal, 14)
         .padding(.top, 36)
@@ -484,8 +501,4 @@ struct SidebarView: View {
         model.updateList(id: list.id) { $0.name = name }
     }
 
-    private static var userName: String {
-        let full = NSFullUserName().trimmingCharacters(in: .whitespacesAndNewlines)
-        return full.isEmpty ? "Todo" : full
-    }
 }

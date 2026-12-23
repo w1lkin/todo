@@ -65,6 +65,8 @@ final class AppModel {
     var appearance: String = "system"
     var myDayThemeColor: String = "blue"
     var hideMyDayCompleted: Bool = false
+    var showDetail: Bool = true
+    private var myDaySyncedDay: String?
 
     init(dataDir: URL? = nil, notificationsEnabled: Bool = true) {
         let defaultDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -116,6 +118,7 @@ final class AppModel {
             hiddenSidebarItems = SidebarVisibility.defaultHidden
         }
         lists = try environment.lists.all()
+        myDaySyncedDay = nil
     }
 
     private func cleanupOldData() throws {
@@ -141,9 +144,17 @@ final class AppModel {
         reload()
     }
 
+    private func syncDueTodayIntoMyDayIfNeeded(_ env: AppEnvironment) {
+        let today = DateCodec.day(Date())
+        guard myDaySyncedDay != today else { return }
+        myDaySyncedDay = today
+        try? env.tasks.syncDueTodayIntoMyDay(now: Date())
+    }
+
     func reload() {
         guard let env else { return }
         do {
+            syncDueTodayIntoMyDayIfNeeded(env)
             lists = try env.lists.all()
             groups = try env.lists.groups()
             listCounts = (try? env.tasks.incompleteCounts()) ?? [:]
@@ -344,6 +355,17 @@ final class AppModel {
         } catch { errorMessage = error.localizedDescription }
     }
 
+    /// 长按拖动：将列表移动到目标列表所在位置。
+    func reorderList(movingId: String, targetId: String) {
+        guard movingId != targetId else { return }
+        let reorderable = lists.filter {
+            !$0.isDefault && $0.groupId == nil && isSidebarItemVisible(SidebarVisibility.list($0.id))
+        }
+        guard let from = reorderable.firstIndex(where: { $0.id == movingId }),
+              let to = reorderable.firstIndex(where: { $0.id == targetId }) else { return }
+        moveList(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+    }
+
     func isSidebarItemVisible(_ token: String) -> Bool {
         !hiddenSidebarItems.contains(token)
     }
@@ -474,6 +496,7 @@ final class AppModel {
                 selectedTaskId = nil
                 undo = nil
                 importProgress = nil
+                myDaySyncedDay = nil
                 reload()
                 Task { await rescheduleNotifications() }
             case .failure(let error):

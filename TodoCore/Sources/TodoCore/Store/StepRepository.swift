@@ -29,6 +29,18 @@ public final class StepRepository {
         try db.execute("UPDATE steps SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL;", [DateCodec.stamp(now), id])
     }
 
+    /// 按给定顺序重写步骤位置（仅影响仍存在的步骤）。
+    public func reorder(taskId: String, ids: [String]) throws {
+        let current = try steps(for: taskId).map(\.id)
+        guard Set(current) == Set(ids) else { return }
+        var last: String?
+        for id in ids {
+            let position = FractionalPosition.between(last, nil)
+            try db.execute("UPDATE steps SET position = ? WHERE id = ? AND deleted_at IS NULL;", [position, id])
+            last = position
+        }
+    }
+
     public func move(id: String, after: String?, before: String?) throws {
         let lower = try after.flatMap { try db.query("SELECT position FROM steps WHERE id = ?;", [$0]).first?["position"] as? String }
         let upper = try before.flatMap { try db.query("SELECT position FROM steps WHERE id = ?;", [$0]).first?["position"] as? String }

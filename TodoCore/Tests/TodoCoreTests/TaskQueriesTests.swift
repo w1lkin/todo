@@ -45,10 +45,53 @@ final class TaskQueriesTests: XCTestCase {
         overdue.dueDate = DateCodec.startOfDay(yesterday)
         try tasks.update(overdue)
         let suggestionTitles = Set(try tasks.myDaySuggestions(now: now).map(\.title))
-        XCTAssertTrue(suggestionTitles.contains("今天到期"))
+        XCTAssertFalse(suggestionTitles.contains("今天到期"))
         XCTAssertTrue(suggestionTitles.contains("已过期"))
         XCTAssertFalse(suggestionTitles.contains("已在今天"))
-        XCTAssertEqual(try tasks.myDayTasks(day: today).map(\.title), ["已在今天"])
+        XCTAssertEqual(Set(try tasks.myDayTasks(day: today).map(\.title)), ["已在今天", "今天到期"])
+    }
+
+    func testDueTodaySyncsIntoMyDayButNotOtherDays() throws {
+        let now = Date()
+        let today = DateCodec.day(now)
+        let tomorrow = DateCodec.addDays(1, to: now)
+        var dueToday = try tasks.create(title: "今天到期", listId: listId)
+        dueToday.dueDate = DateCodec.startOfDay(now)
+        try tasks.update(dueToday, now: now)
+        XCTAssertEqual(try tasks.find(id: dueToday.id)?.myDayDate, today)
+
+        var dueTomorrow = try tasks.create(title: "明天到期", listId: listId)
+        dueTomorrow.dueDate = DateCodec.startOfDay(tomorrow)
+        try tasks.update(dueTomorrow, now: now)
+        XCTAssertNil(try tasks.find(id: dueTomorrow.id)?.myDayDate)
+
+        var task = try tasks.create(title: "手动移除", listId: listId)
+        try tasks.setMyDay(id: task.id, day: today, now: now)
+        try tasks.setMyDay(id: task.id, day: nil, now: now)
+        XCTAssertNil(try tasks.find(id: task.id)?.myDayDate)
+    }
+
+    func testReorderMyDayPersistsPositions() throws {
+        let now = Date()
+        let today = DateCodec.day(now)
+        let a = try tasks.create(title: "A", listId: listId)
+        let b = try tasks.create(title: "B", listId: listId)
+        let c = try tasks.create(title: "C", listId: listId)
+        try tasks.setMyDay(id: a.id, day: today, now: now)
+        try tasks.setMyDay(id: b.id, day: today, now: now)
+        try tasks.setMyDay(id: c.id, day: today, now: now)
+        try tasks.reorderMyDay(day: today, ids: [c.id, a.id, b.id], now: now)
+        XCTAssertEqual(try tasks.myDayTasks(day: today).map(\.id), [c.id, a.id, b.id])
+    }
+
+    func testSyncDueTodayIntoMyDayAddsExistingTasks() throws {
+        let now = Date()
+        let today = DateCodec.day(now)
+        let dueToday = try tasks.create(title: "已有今天到期", listId: listId)
+        try db.execute("UPDATE tasks SET due_date = ? WHERE id = ?;", [today, dueToday.id])
+        try tasks.syncDueTodayIntoMyDay(now: now)
+        XCTAssertEqual(try tasks.find(id: dueToday.id)?.myDayDate, today)
+        XCTAssertNotNil(try tasks.find(id: dueToday.id)?.myDayPosition)
     }
 
     func testSearchTitleNotesStepsAndTag() throws {

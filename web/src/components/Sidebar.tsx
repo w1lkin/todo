@@ -5,7 +5,7 @@ import {
   CalendarDays,
   ChevronRight,
   FolderPlus,
-  ListTodo,
+  Infinity,
   Plus,
   Search,
   Settings,
@@ -69,7 +69,7 @@ function SmartIcon({ view }: { view: SmartView }) {
     case 'planned':
       return <CalendarDays size={13} />
     case 'all':
-      return <ListTodo size={13} />
+      return <Infinity size={13} />
     case 'completed':
       return <CircleCheck size={13} />
   }

@@ -2,10 +2,29 @@ import AppKit
 import TodoCore
 import SwiftUI
 
+private struct TaskAreaInteractiveFramesKey: PreferenceKey {
+    static var defaultValue: [CGRect] = []
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+private extension View {
+    func taskAreaInteractive() -> some View {
+        background(GeometryReader { proxy in
+            Color.clear.preference(
+                key: TaskAreaInteractiveFramesKey.self,
+                value: [proxy.frame(in: .named("taskArea"))]
+            )
+        })
+    }
+}
+
 struct TaskAreaView: View {
     @Environment(AppModel.self) private var model
     @State private var newTaskTitle = ""
     @FocusState private var addFocused: Bool
+    @State private var interactiveFrames: [CGRect] = []
 
     private var isThemedList: Bool {
         if model.searched { return false }
@@ -46,6 +65,17 @@ struct TaskAreaView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isThemedList)
+        .coordinateSpace(name: "taskArea")
+        .onPreferenceChange(TaskAreaInteractiveFramesKey.self) { interactiveFrames = $0 }
+        .simultaneousGesture(
+            SpatialTapGesture(coordinateSpace: .named("taskArea"))
+                .onEnded { value in
+                    let hitInteractive = interactiveFrames.contains {
+                        $0.insetBy(dx: -2, dy: -2).contains(value.location)
+                    }
+                    if !hitInteractive { model.showDetail = false }
+                }
+        )
         .onReceive(NotificationCenter.default.publisher(for: .focusQuickAdd)) { _ in focusQuickAdd() }
     }
 
@@ -56,11 +86,19 @@ struct TaskAreaView: View {
                     Text(icon)
                         .font(.system(size: 20))
                 }
-                Text(title)
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(isThemedList ? Color.white : Color.primary)
-                    .shadow(color: isThemedList ? .black.opacity(0.25) : .clear, radius: 2, y: 1)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(isThemedList ? Color.white : Color.primary)
+                        .shadow(color: isThemedList ? .black.opacity(0.25) : .clear, radius: 2, y: 1)
+                        .lineLimit(1)
+                    if case .myDay = model.selection, !model.searched {
+                        Text(Self.headerDateText(Date()))
+                            .font(.system(size: 12))
+                            .foregroundStyle(isThemedList ? Color.white.opacity(0.9) : Color.secondary)
+                            .shadow(color: isThemedList ? .black.opacity(0.2) : .clear, radius: 1, y: 1)
+                    }
+                }
                 Spacer(minLength: 8)
                 if let list = listForSelection {
                     headerMenu(list)
@@ -76,6 +114,7 @@ struct TaskAreaView: View {
         .padding(.horizontal, 18)
         .padding(.top, 28)
         .padding(.bottom, 9)
+        .taskAreaInteractive()
     }
 
     private var listForSelection: TaskList? {
@@ -83,6 +122,13 @@ struct TaskAreaView: View {
             return model.lists.first { $0.id == id }
         }
         return nil
+    }
+
+    private static func headerDateText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 EEE"
+        return formatter.string(from: date)
     }
 
     private var themeColorName: String {
@@ -298,6 +344,7 @@ struct TaskAreaView: View {
         .padding(.horizontal, 18)
         .padding(.top, 4)
         .padding(.bottom, isThemedList ? 16 : 12)
+        .taskAreaInteractive()
     }
 
     private func focusQuickAdd() {
@@ -333,9 +380,19 @@ struct TaskListView: View {
     var body: some View {
         List {
             ForEach(model.tasks) { task in
-                row(task)
+                if model.canReorderCurrentList {
+                    row(task)
+                        .draggable(task.id)
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let moving = items.first, moving != task.id,
+                                  model.tasks.contains(where: { $0.id == moving }) else { return false }
+                            model.reorderTask(movingId: moving, targetId: task.id)
+                            return true
+                        }
+                } else {
+                    row(task)
+                }
             }
-            .onMove { from, to in model.moveTasks(fromOffsets: from, toOffset: to) }
 
             if !model.completedTasks.isEmpty && !isMyDayCompletedHidden {
                 Section {
@@ -359,6 +416,7 @@ struct TaskListView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(isThemedList ? Color.white.opacity(0.88) : Color.secondary)
+                    .taskAreaInteractive()
                 }
             }
         }
@@ -485,6 +543,7 @@ struct TaskRowView: View {
                 model.toggleMyDay(taskId: task.id)
             }
             Button(task.isImportant ? "取消重要" : "标记重要") { model.updateTaskImportance(taskId: task.id) }
+            Button("重命名") { beginEdit() }
             Menu("移动到") {
                 ForEach(model.lists) { list in
                     Button {
@@ -498,39 +557,84 @@ struct TaskRowView: View {
             Divider()
             Button("删除", role: .destructive) { model.deleteTask(taskId: task.id) }
         }
+        .taskAreaInteractive()
+    }
+
+    private struct BadgeItem {
+        let emoji: String?
+        let icon: String?
+        let text: String?
+        let color: Color?
+    }
+
+    private var badgeItems: [BadgeItem] {
+        let meta = model.taskMeta[task.id]
+        var items: [BadgeItem] = []
+        if showsListName, let list = model.lists.first(where: { $0.id == task.listId }) {
+            items.append(BadgeItem(emoji: list.displayIcon, icon: nil, text: list.name, color: .secondary))
+        }
+        if let due = task.dueDate {
+            items.append(BadgeItem(emoji: nil, icon: "calendar", text: Self.dayText(due), color: Self.dueColor(due)))
+        }
+        if let reminder = task.reminderAt {
+            items.append(BadgeItem(emoji: nil, icon: "bell", text: Self.reminderText(reminder), color: .secondary))
+        }
+        if task.recurrence.isActive {
+            items.append(BadgeItem(emoji: nil, icon: "repeat", text: Self.recurrenceBadgeText(task.recurrence), color: .secondary))
+        }
+        if let meta, meta.stepsTotal > 0 {
+            items.append(BadgeItem(emoji: nil,
+                                   icon: meta.stepsDone == meta.stepsTotal ? "checklist.checked" : "checklist",
+                                   text: "\(meta.stepsDone)/\(meta.stepsTotal)",
+                                   color: .secondary))
+        }
+        if let meta, meta.attachmentCount > 0 {
+            items.append(BadgeItem(emoji: nil, icon: "paperclip", text: "\(meta.attachmentCount)", color: .secondary))
+        }
+        return items
     }
 
     @ViewBuilder private var badges: some View {
-        let meta = model.taskMeta[task.id]
-        let hasDue = task.dueDate != nil
-        let hasReminder = task.reminderAt != nil
-        let hasRepeat = task.recurrence.isActive
-        let hasSteps = (meta?.stepsTotal ?? 0) > 0
-        let hasAttach = (meta?.attachmentCount ?? 0) > 0
-        let listName = showsListName ? model.lists.first { $0.id == task.listId }?.name : nil
-        if hasDue || hasReminder || hasRepeat || hasSteps || hasAttach || listName != nil {
-            HStack(spacing: 8) {
-                if let due = task.dueDate { badge(Self.dayText(due), "calendar", color: Self.dueColor(due)) }
-                if let reminder = task.reminderAt { badge(Self.reminderText(reminder), "bell.fill", color: nil) }
-                if hasRepeat { badge("", "repeat", color: nil) }
-                if hasSteps, let meta {
-                    let progress = "\(meta.stepsDone)/\(meta.stepsTotal)"
-                    badge(progress, meta.stepsDone == meta.stepsTotal ? "checklist.checked" : "checklist", color: nil)
+        let items = badgeItems
+        if !items.isEmpty {
+            HStack(spacing: 5) {
+                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                    if index > 0 {
+                        Text("·").foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 3) {
+                        if let emoji = item.emoji { Text(emoji) }
+                        if let icon = item.icon { Image(systemName: icon) }
+                        if let text = item.text { Text(text).lineLimit(1) }
+                    }
+                    .foregroundStyle(item.color ?? .secondary)
                 }
-                if hasAttach, let meta { badge("\(meta.attachmentCount)", "paperclip", color: nil) }
-                if let listName { badge(listName, "list.bullet", color: nil) }
             }
             .font(.system(size: 10))
-            .foregroundStyle(.secondary)
         }
     }
 
-    private func badge(_ text: String, _ icon: String, color: Color?) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: icon)
-            if !text.isEmpty { Text(text).lineLimit(1) }
+    static func recurrenceBadgeText(_ recurrence: Recurrence) -> String {
+        if recurrence.type == .weekly,
+           max(1, recurrence.interval) == 1,
+           recurrence.daysOfWeek.sorted() == [1, 2, 3, 4, 5] {
+            return "工作日"
         }
-        .foregroundStyle(color ?? .secondary)
+        if recurrence.type == .weekly, max(1, recurrence.interval) == 1, !recurrence.daysOfWeek.isEmpty {
+            return "每周"
+        }
+        if max(1, recurrence.interval) > 1 {
+            let unit: String
+            switch recurrence.type {
+            case .daily: unit = "天"
+            case .weekly: unit = "周"
+            case .monthly: unit = "月"
+            case .yearly: unit = "年"
+            case .none: unit = ""
+            }
+            return "每 \(recurrence.interval) \(unit)"
+        }
+        return recurrence.type.label
     }
 
     private func beginEdit() {
@@ -618,6 +722,7 @@ struct BatchToolbar: View {
             .overlay(alignment: .top) { Divider() }
             .padding(.horizontal, 18)
             .padding(.bottom, 4)
+            .taskAreaInteractive()
         }
     }
 }
@@ -685,6 +790,7 @@ struct MyDaySuggestionsView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 8)
+            .taskAreaInteractive()
         }
     }
 }

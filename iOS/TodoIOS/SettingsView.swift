@@ -4,6 +4,7 @@ import TodoCore
 
 struct SettingsView: View {
     @Environment(IOSAppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
 
     @State private var authText = "未授权"
     @State private var exportData: Data?
@@ -26,7 +27,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("侧边栏") {
+            Section("显示/隐藏列表") {
                 ForEach(SidebarVisibility.smartItems, id: \.token) { item in
                     visibilityToggle(title: item.title, token: item.token)
                 }
@@ -71,7 +72,13 @@ struct SettingsView: View {
         }
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                IOSBackButton(title: model.title) { dismiss() }
+            }
+        }
         .task { await refreshAuth() }
         .fileExporter(
             isPresented: $showExporter,

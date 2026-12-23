@@ -16,7 +16,6 @@ import {
   Circle,
   CircleCheck,
   Ellipsis,
-  List,
   ListChecks,
   ListTodo,
   Menu,
@@ -37,6 +36,7 @@ import {
   groupCompletedByList,
   listDisplayIcon,
   listSortLabel,
+  parseDateKey,
   parseSelection,
   recurrenceLabel,
   type TaskView,
@@ -55,6 +55,7 @@ import {
   type TodoList,
 } from '../types'
 import ContextMenu, { type MenuEntry } from './ContextMenu'
+import { PromptDialog } from './Dialogs'
 import ListBackground from './ListBackground'
 
 interface TaskAreaProps {
@@ -76,6 +77,7 @@ interface TaskAreaProps {
   onMoveTask: (taskId: string, listId: string) => void
   onDeleteTask: (taskId: string) => void
   onReorderTasks: (orderedIds: string[], direction: SortDirection) => void
+  onReorderMyDay: (orderedIds: string[]) => void
   onAddTasks: (titles: string[]) => void
   onUpdateList: (id: string, patch: Partial<TodoList>) => void
   onUpdateMyDayColor: (color: ThemeColor) => void
@@ -85,6 +87,7 @@ interface TaskAreaProps {
   onBatchMove: (listId: string) => void
   onBatchDelete: () => void
   onClearChecked: () => void
+  onBlankClick: () => void
 }
 
 const SMART_TITLES: Record<string, string> = {
@@ -135,49 +138,70 @@ function TaskBadges({
   const hasAttach = attachments.length > 0
   const listName = showListName && list ? list.name : null
   if (!hasDue && !hasReminder && !hasRepeat && !hasSteps && !hasAttach && !listName) return null
+  const listIcon = showListName && list ? listDisplayIcon(list) : null
   const doneSteps = steps.filter((step) => step.completed).length
   const tone = task.dueDate ? dueDateTone(task.dueDate, today) : 'normal'
+  const items: ReactNode[] = []
+  if (listName) {
+    items.push(
+      <span key="list" className="badge">
+        <span className="badge-emoji" aria-hidden="true">{listIcon}</span>
+        {listName}
+      </span>,
+    )
+  }
+  if (hasDue && task.dueDate) {
+    items.push(
+      <span key="due" className={`badge due-${tone}`}>
+        <Calendar size={11} aria-hidden="true" />
+        {formatDateKeyLabel(task.dueDate, today)}
+      </span>,
+    )
+  }
+  if (hasReminder && task.reminderAt) {
+    items.push(
+      <span key="reminder" className="badge">
+        <Bell size={11} aria-hidden="true" />
+        {formatReminder(task.reminderAt, today)}
+      </span>,
+    )
+  }
+  if (hasRepeat) {
+    items.push(
+      <span key="repeat" className="badge" aria-label="重复任务">
+        <Repeat2 size={11} aria-hidden="true" />
+        {recurrenceLabel(task.recurrence)}
+      </span>,
+    )
+  }
+  if (hasSteps) {
+    items.push(
+      <span key="steps" className="badge">
+        {doneSteps === steps.length ? (
+          <ListChecks size={11} aria-hidden="true" />
+        ) : (
+          <ListTodo size={11} aria-hidden="true" />
+        )}
+        {doneSteps}/{steps.length}
+      </span>,
+    )
+  }
+  if (hasAttach) {
+    items.push(
+      <span key="attach" className="badge">
+        <Paperclip size={11} aria-hidden="true" />
+        {attachments.length}
+      </span>,
+    )
+  }
   return (
     <div className="task-meta">
-      {hasDue && task.dueDate && (
-        <span className={`badge due-${tone}`}>
-          <Calendar size={11} aria-hidden="true" />
-          {formatDateKeyLabel(task.dueDate, today)}
+      {items.map((item, index) => (
+        <span key={index} className="badge-group">
+          {index > 0 && <span className="badge-sep" aria-hidden="true">·</span>}
+          {item}
         </span>
-      )}
-      {hasReminder && task.reminderAt && (
-        <span className="badge">
-          <Bell size={11} aria-hidden="true" />
-          {formatReminder(task.reminderAt, today)}
-        </span>
-      )}
-      {hasRepeat && (
-        <span className="badge" aria-label="重复任务" title={recurrenceLabel(task.recurrence)}>
-          <Repeat2 size={11} aria-hidden="true" />
-        </span>
-      )}
-      {hasSteps && (
-        <span className="badge">
-          {doneSteps === steps.length ? (
-            <ListChecks size={11} aria-hidden="true" />
-          ) : (
-            <ListTodo size={11} aria-hidden="true" />
-          )}
-          {doneSteps}/{steps.length}
-        </span>
-      )}
-      {hasAttach && (
-        <span className="badge">
-          <Paperclip size={11} aria-hidden="true" />
-          {attachments.length}
-        </span>
-      )}
-      {listName && (
-        <span className="badge">
-          <List size={11} aria-hidden="true" />
-          {listName}
-        </span>
-      )}
+      ))}
     </div>
   )
 }
@@ -646,6 +670,7 @@ export default function TaskArea({
   onMoveTask,
   onDeleteTask,
   onReorderTasks,
+  onReorderMyDay,
   onAddTasks,
   onUpdateList,
   onUpdateMyDayColor,
@@ -655,6 +680,7 @@ export default function TaskArea({
   onBatchMove,
   onBatchDelete,
   onClearChecked,
+  onBlankClick,
 }: TaskAreaProps) {
   const [draft, setDraft] = useState('')
   const [headerMenu, setHeaderMenu] = useState<{
@@ -673,6 +699,7 @@ export default function TaskArea({
     items: MenuEntry[]
   } | null>(null)
   const [hideMyDayCompleted, setHideMyDayCompleted] = useState(false)
+  const [renameTask, setRenameTask] = useState<Task | null>(null)
   const addInputRef = useRef<HTMLInputElement>(null)
 
   const parsed = parseSelection(selection)
@@ -688,8 +715,8 @@ export default function TaskArea({
   const showsAddField = !isSearch && !isPlanned && !isCompleted
   const canReorder =
     !isSearch &&
-    parsed.kind === 'list' &&
-    currentList?.sortOrder === 'position'
+    ((parsed.kind === 'list' && currentList?.sortOrder === 'position') ||
+      (parsed.kind === 'smart' && parsed.view === 'myDay'))
 
   const title = isSearch
     ? '搜索'
@@ -703,6 +730,11 @@ export default function TaskArea({
     : parsed.kind === 'list'
       ? (currentList?.color ?? 'blue')
       : state.myDayColor
+  const headerDate = useMemo(() => {
+    const date = parseDateKey(today)
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六']
+    return `${date.getMonth() + 1}月${date.getDate()}日 周${weekdays[date.getDay()]}`
+  }, [today])
 
   useEffect(() => {
     if (focusAddTick > 0 && showsAddField) addInputRef.current?.focus()
@@ -831,6 +863,10 @@ export default function TaskArea({
         action: () => onToggleImportant(task.id),
       },
       {
+        label: '重命名',
+        action: () => setRenameTask(task),
+      },
+      {
         label: '移动到',
         submenu: state.lists.map((list) => ({
           label: list.name,
@@ -854,6 +890,10 @@ export default function TaskArea({
   }
 
   const handleReorder = (ids: string[]) => {
+    if (isMyDay) {
+      onReorderMyDay(ids)
+      return
+    }
     if (!currentList) return
     onReorderTasks(ids, currentList.sortDirection)
   }
@@ -870,8 +910,24 @@ export default function TaskArea({
     onContextMenu: openTaskMenu,
   }
 
+  const handleColumnClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target
+    if (!(target instanceof Element)) return
+    if (
+      target.closest(
+        'button, input, textarea, select, a, [role="button"], .task-list, .grouped-section, .suggestions-panel, .batch-toolbar, .search-tags, .task-header, .popover-panel, .context-menu, .undo-toast',
+      )
+    ) {
+      return
+    }
+    onBlankClick()
+  }
+
   return (
-    <div className={`task-column ${themed ? 'themed' : ''} ${isSearch ? 'searching' : ''}`}>
+    <div
+      className={`task-column ${themed ? 'themed' : ''} ${isSearch ? 'searching' : ''}`}
+      onClick={handleColumnClick}
+    >
       {themed && <ListBackground color={themedColor ?? 'blue'} />}
       <div className="task-inner">
         <header className="task-header">
@@ -889,7 +945,10 @@ export default function TaskArea({
                 {listDisplayIcon(currentList)}
               </span>
             )}
-            <h1>{title}</h1>
+            <div className="task-title-block">
+              <h1>{title}</h1>
+              {isMyDay && <div className="task-header-date">{headerDate}</div>}
+            </div>
             <span className="spacer" />
             {isMyDay && (
               <button
@@ -1206,6 +1265,20 @@ export default function TaskArea({
           y={taskMenu.y}
           items={taskMenu.items}
           onClose={() => setTaskMenu(null)}
+        />
+      )}
+      {renameTask && (
+        <PromptDialog
+          title="重命名任务"
+          initialValue={renameTask.title}
+          placeholder="任务标题"
+          confirmLabel="保存"
+          validate={(value) => value.trim().length > 0}
+          onSubmit={(value) => {
+            onUpdateTaskTitle(renameTask.id, value.trim().slice(0, 300))
+            setRenameTask(null)
+          }}
+          onClose={() => setRenameTask(null)}
         />
       )}
     </div>

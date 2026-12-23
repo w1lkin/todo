@@ -11,6 +11,7 @@ extension SidebarSelection {
 
 extension AppModel {
     var canReorderCurrentList: Bool {
+        if selection == .myDay { return true }
         guard let id = selection.listId, let list = lists.first(where: { $0.id == id }) else { return false }
         return list.sortOrder == .position
     }
@@ -39,11 +40,11 @@ extension AppModel {
                 }
                 created.append(task)
             }
-            var anchor = descending ? existing.last?.position : existing.first?.position
-            for var task in created.reversed() {
+            var anchor = descending ? existing.first?.position : existing.last?.position
+            for var task in created {
                 let position = descending
-                    ? FractionalPosition.between(anchor, nil)
-                    : FractionalPosition.between(nil, anchor)
+                    ? FractionalPosition.between(nil, anchor)
+                    : FractionalPosition.between(anchor, nil)
                 task.position = position
                 try env.tasks.update(task)
                 anchor = position
@@ -105,6 +106,7 @@ extension AppModel {
             selectedTaskId = taskId
             checkedIds = [taskId]
         }
+        showDetail = true
         loadDetail()
     }
 
@@ -236,9 +238,25 @@ extension AppModel {
         applyTaskOrder(ids: ids)
     }
 
+    /// 长按拖动：将任务移动到目标任务所在位置。
+    func reorderTask(movingId: String, targetId: String) {
+        guard canReorderCurrentList, movingId != targetId else { return }
+        var ids = tasks.map(\.id)
+        guard let from = ids.firstIndex(of: movingId),
+              let to = ids.firstIndex(of: targetId) else { return }
+        let moved = ids.remove(at: from)
+        ids.insert(moved, at: min(to, ids.count))
+        applyTaskOrder(ids: ids)
+    }
+
     func applyTaskOrder(ids: [String]) {
         guard let env else { return }
         do {
+            if selection == .myDay {
+                try env.tasks.reorderMyDay(day: DateCodec.day(Date()), ids: ids)
+                reload()
+                return
+            }
             let descending = selection.listId
                 .flatMap { try? env.lists.find(id: $0) }?.sortDirection == .desc
             let orderedIds = descending ? ids.reversed() : ids

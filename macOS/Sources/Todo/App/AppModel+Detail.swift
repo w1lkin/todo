@@ -32,6 +32,30 @@ extension AppModel {
         catch { errorMessage = error.localizedDescription }
     }
 
+    func reorderSteps(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard let env, let taskId = selectedTaskId else { return }
+        var ordered = steps
+        ordered.move(fromOffsets: source, toOffset: destination)
+        do {
+            try env.steps.reorder(taskId: taskId, ids: ordered.map(\.id))
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// 长按拖动：将步骤移动到目标步骤所在位置。
+    func reorderStep(movingId: String, targetId: String) {
+        guard let env, let taskId = selectedTaskId, movingId != targetId else { return }
+        var ids = steps.map(\.id)
+        guard let from = ids.firstIndex(of: movingId),
+              let to = ids.firstIndex(of: targetId) else { return }
+        let moved = ids.remove(at: from)
+        ids.insert(moved, at: min(to, ids.count))
+        do {
+            try env.steps.reorder(taskId: taskId, ids: ids)
+            reload()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
     // MARK: 附件
     func pickAttachmentFiles() {
         let panel = NSOpenPanel()

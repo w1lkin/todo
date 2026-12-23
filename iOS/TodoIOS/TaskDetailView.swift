@@ -27,31 +27,22 @@ struct TaskDetailView: View {
     var body: some View {
         Group {
             if let task = model.detailTask {
-                detailContent(task)
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        IOSBackButton(title: model.title) { dismiss() }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 2)
+                    detailContent(task)
+                }
             } else {
                 ContentUnavailableView("任务不存在", systemImage: "questionmark.folder")
             }
         }
         .background(Color(.systemBackground).ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 19, weight: .medium))
-                        Text(model.title)
-                            .font(.system(size: 17))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(Color.accentColor)
-                }
-                .accessibilityLabel("返回")
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             if model.detailTaskId != taskId || model.detailTask == nil {
                 model.openTask(id: taskId)
@@ -178,6 +169,14 @@ struct TaskDetailView: View {
     private var stepsBlock: some View {
         ForEach(model.steps) { step in
             IOSStepRowView(step: step)
+                .contentShape(Rectangle())
+                .draggable(step.id)
+                .dropDestination(for: String.self) { items, _ in
+                    guard let moving = items.first, moving != step.id,
+                          model.steps.contains(where: { $0.id == moving }) else { return false }
+                    model.reorderStep(movingId: moving, targetId: step.id)
+                    return true
+                }
         }
         if addingStep {
             HStack(spacing: 12) {
@@ -236,7 +235,7 @@ struct TaskDetailView: View {
         let myDayActive = inMyDay(task)
         actionRow(
             icon: "sun.max",
-            title: myDayActive ? "已添加到“我的一天”" : "添加到“我的一天”",
+            title: myDayActive ? "从“我的一天”移除" : "添加到“我的一天”",
             subtitle: nil,
             active: myDayActive,
             clear: myDayActive ? { model.toggleMyDay(taskId: task.id) } : nil
@@ -247,8 +246,8 @@ struct TaskDetailView: View {
         if let reminder = task.reminderAt {
             actionRow(
                 icon: "bell",
-                title: "在 \(timeText(reminder)) 时提醒我",
-                subtitle: IOSText.dayText(reminder),
+                title: "提醒我 · \(IOSText.reminderText(reminder))",
+                subtitle: nil,
                 active: true,
                 clear: { model.updateSelectedTask { $0.reminderAt = nil } }
             ) {
@@ -263,7 +262,7 @@ struct TaskDetailView: View {
         if let due = task.dueDate {
             actionRow(
                 icon: "calendar",
-                title: "\(IOSText.dayText(due)) 到期",
+                title: "截止日期 · \(IOSText.dayText(due))",
                 subtitle: nil,
                 active: true,
                 clear: { model.updateSelectedTask { $0.dueDate = nil } }
@@ -279,7 +278,7 @@ struct TaskDetailView: View {
         let recurrence = task.recurrence
         actionRow(
             icon: "arrow.triangle.2.circlepath",
-            title: recurrence.isActive ? IOSText.recurrenceSummary(recurrence) : "重复",
+            title: recurrence.isActive ? "重复 · \(IOSText.recurrenceSummary(recurrence))" : "重复",
             subtitle: nil,
             active: recurrence.isActive
         ) {
@@ -450,7 +449,7 @@ struct TaskDetailView: View {
 
     private func footerBar(_ task: TaskItem) -> some View {
         ZStack {
-            Text("由 Todo 创建 \(IOSText.dayText(task.createdAt))")
+            Text("由 Todo 创建 \(IOSText.createdText(task.createdAt))")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
             HStack {

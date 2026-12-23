@@ -48,6 +48,16 @@ public final class TaskRepository {
         try db.transaction {
             var updated = task
             updated.updatedAt = now
+            let today = DateCodec.day(now)
+            let existing = try find(id: task.id)
+            if updated.completedAt == nil,
+               let due = updated.dueDate,
+               DateCodec.day(due) == today,
+               updated.myDayDate != today,
+               existing?.dueDate.map(DateCodec.day) != today {
+                updated.myDayDate = today
+                updated.myDayPosition = try nextMyDayPosition(day: today)
+            }
             try db.execute("""
                 UPDATE tasks SET list_id = ?, title = ?, notes = ?, completed_at = ?, due_date = ?, importance = ?,
                 reminder_at = ?, recurrence_type = ?, recurrence_interval = ?, recurrence_interval_type = ?,
@@ -113,6 +123,48 @@ public final class TaskRepository {
         let lower = try after.flatMap { try db.query("SELECT position FROM tasks WHERE id = ?;", [$0]).first?["position"] as? String }
         let upper = try before.flatMap { try db.query("SELECT position FROM tasks WHERE id = ?;", [$0]).first?["position"] as? String }
         try db.execute("UPDATE tasks SET position = ? WHERE id = ?;", [FractionalPosition.between(lower, upper), task.id])
+    }
+
+    /// 将截止日期为今天的未完成任务自动加入“我的一天”。
+    public func syncDueTodayIntoMyDay(now: Date = Date()) throws {
+        let today = DateCodec.day(now)
+        try db.transaction {
+            let rows = try db.query("""
+                SELECT id FROM tasks
+                WHERE deleted_at IS NULL AND completed_at IS NULL AND due_date = ?
+                  AND (my_day_date IS NULL OR my_day_date <> ?)
+                ORDER BY position ASC;
+                """, [today, today])
+            guard !rows.isEmpty else { return }
+            var last = try db.query("SELECT my_day_position FROM tasks WHERE my_day_date = ? AND my_day_position IS NOT NULL AND deleted_at IS NULL ORDER BY my_day_position DESC LIMIT 1;", [today]).first?["my_day_position"] as? String
+            let stamp = DateCodec.stamp(now)
+            for row in rows {
+                guard let id = row["id"] as? String else { continue }
+                let position = FractionalPosition.between(last, nil)
+                last = position
+                try db.execute("UPDATE tasks SET my_day_date = ?, my_day_position = ?, updated_at = ? WHERE id = ?;",
+                               [today, position, stamp, id])
+            }
+        }
+    }
+
+    private func nextMyDayPosition(day: String) throws -> String {
+        let last = try db.query("SELECT my_day_position FROM tasks WHERE my_day_date = ? AND my_day_position IS NOT NULL ORDER BY my_day_position DESC LIMIT 1;", [day]).first?["my_day_position"] as? String
+        return FractionalPosition.between(last, nil)
+    }
+
+    /// 按给定顺序重写“我的一天”当天任务的排序位置。
+    public func reorderMyDay(day: String, ids: [String], now: Date = Date()) throws {
+        try db.transaction {
+            let stamp = DateCodec.stamp(now)
+            var previous: String?
+            for id in ids {
+                let position = FractionalPosition.between(previous, nil)
+                try db.execute("UPDATE tasks SET my_day_position = ?, updated_at = ? WHERE id = ? AND my_day_date = ? AND deleted_at IS NULL;",
+                               [position, stamp, id, day])
+                previous = position
+            }
+        }
     }
 
     public func setMyDay(id: String, day: String?, now: Date = Date()) throws {

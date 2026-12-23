@@ -76,9 +76,21 @@ function readFileAsDataUrl(file: Blob): Promise<string> {
 function StepRow({
   step,
   dispatch,
+  dragging,
+  dropTarget,
+  onDragStart,
+  onDragOver,
+  onDropStep,
+  onDragEnd,
 }: {
   step: Step
   dispatch: Dispatch<TodoAction>
+  dragging: boolean
+  dropTarget: boolean
+  onDragStart: () => void
+  onDragOver: () => void
+  onDropStep: () => void
+  onDragEnd: () => void
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(step.title)
@@ -109,7 +121,26 @@ function StepRow({
   }
 
   return (
-    <div className={`step-row ${step.completed ? 'completed' : ''}`}>
+    <div
+      className={`step-row ${step.completed ? 'completed' : ''} ${dragging ? 'dragging' : ''} ${dropTarget ? 'drop-target' : ''}`}
+      draggable={!editing}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('text/plain', step.id)
+        onDragStart()
+      }}
+      onDragOver={(event) => {
+        if (dragging) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'move'
+        onDragOver()
+      }}
+      onDrop={(event) => {
+        event.preventDefault()
+        onDropStep()
+      }}
+      onDragEnd={onDragEnd}
+    >
       <button
         type="button"
         className="step-check"
@@ -186,6 +217,8 @@ export default function TaskDetail({
     daysOfWeek: [],
   })
   const [fileMenu, setFileMenu] = useState<{ x: number; y: number } | null>(null)
+  const [draggingStepId, setDraggingStepId] = useState<string | null>(null)
+  const [stepDropTargetId, setStepDropTargetId] = useState<string | null>(null)
   const [showLinkDialog, setShowLinkDialog] = useState(false)
   const titleRef = useRef<HTMLTextAreaElement>(null)
   const notesRef = useRef<HTMLTextAreaElement>(null)
@@ -479,7 +512,39 @@ export default function TaskDetail({
 
           <div className="steps-section">
             {steps.map((step) => (
-              <StepRow key={step.id} step={step} dispatch={dispatch} />
+              <StepRow
+                key={step.id}
+                step={step}
+                dispatch={dispatch}
+                dragging={draggingStepId === step.id}
+                dropTarget={stepDropTargetId === step.id && draggingStepId !== step.id}
+                onDragStart={() => setDraggingStepId(step.id)}
+                onDragOver={() => {
+                  if (stepDropTargetId !== step.id) setStepDropTargetId(step.id)
+                }}
+                onDropStep={() => {
+                  if (draggingStepId && draggingStepId !== step.id) {
+                    const ids = steps.map((item) => item.id)
+                    const from = ids.indexOf(draggingStepId)
+                    const to = ids.indexOf(step.id)
+                    if (from >= 0 && to >= 0) {
+                      const next = [...ids]
+                      const [moved] = next.splice(from, 1)
+                      next.splice(Math.min(to, next.length), 0, moved)
+                      dispatch({
+                        type: 'REORDER_STEPS',
+                        payload: { taskId: task.id, ids: next },
+                      })
+                    }
+                  }
+                  setDraggingStepId(null)
+                  setStepDropTargetId(null)
+                }}
+                onDragEnd={() => {
+                  setDraggingStepId(null)
+                  setStepDropTargetId(null)
+                }}
+              />
             ))}
             <div
               className="add-step-row"
@@ -509,7 +574,7 @@ export default function TaskDetail({
           <div className="detail-actions">
             <button
               type="button"
-              className="action-row"
+              className={`action-row ${inMyDay ? 'active' : ''}`}
               onClick={() =>
                 dispatch({ type: 'TOGGLE_MY_DAY', payload: { id: task.id, date: today } })
               }
@@ -518,7 +583,11 @@ export default function TaskDetail({
               <span>{inMyDay ? '从“我的一天”移除' : '添加到“我的一天”'}</span>
             </button>
 
-            <button type="button" className="action-row" onClick={toggleReminderPopover}>
+            <button
+              type="button"
+              className={`action-row ${task.reminderAt ? 'active' : ''}`}
+              onClick={toggleReminderPopover}
+            >
               <Bell size={13} className="action-icon" aria-hidden="true" />
               <span>
                 {task.reminderAt ? `提醒我 · ${formatReminder(task.reminderAt, today)}` : '提醒我'}
@@ -652,7 +721,7 @@ export default function TaskDetail({
 
             <button
               type="button"
-              className="action-row"
+              className={`action-row ${task.dueDate ? 'active' : ''}`}
               onClick={() => setActivePopover(activePopover === 'due' ? null : 'due')}
             >
               <Calendar size={13} className="action-icon" aria-hidden="true" />
@@ -670,7 +739,7 @@ export default function TaskDetail({
                   onChange={(event) =>
                     dispatch({
                       type: 'UPDATE_TASK',
-                      payload: { id: task.id, patch: { dueDate: event.target.value || null } },
+                      payload: { id: task.id, patch: { dueDate: event.target.value || null }, today },
                     })
                   }
                   aria-label="截止日期"
@@ -682,7 +751,7 @@ export default function TaskDetail({
                     onClick={() =>
                       dispatch({
                         type: 'UPDATE_TASK',
-                        payload: { id: task.id, patch: { dueDate: today } },
+                        payload: { id: task.id, patch: { dueDate: today }, today },
                       })
                     }
                   >
@@ -694,7 +763,7 @@ export default function TaskDetail({
                     onClick={() =>
                       dispatch({
                         type: 'UPDATE_TASK',
-                        payload: { id: task.id, patch: { dueDate: addDaysKey(today, 1) } },
+                        payload: { id: task.id, patch: { dueDate: addDaysKey(today, 1) }, today },
                       })
                     }
                   >
@@ -709,6 +778,7 @@ export default function TaskDetail({
                         payload: {
                           id: task.id,
                           patch: { dueDate: dateKey(nextMondayMorning(parseDateKey(today))) },
+                          today,
                         },
                       })
                     }
@@ -736,7 +806,7 @@ export default function TaskDetail({
 
             <button
               type="button"
-              className="action-row"
+              className={`action-row ${recurrence.type !== 'none' ? 'active' : ''}`}
               onClick={() => {
                 setReminderPickerOpen(false)
                 setCustomizingRepeat(false)
@@ -908,7 +978,7 @@ export default function TaskDetail({
 
             <button
               type="button"
-              className="action-row"
+              className={`action-row ${attachments.length > 0 ? 'active' : ''}`}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect()
                 setFileMenu({ x: rect.left, y: rect.bottom + 4 })

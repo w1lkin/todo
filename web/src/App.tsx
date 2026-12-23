@@ -64,6 +64,36 @@ export default function App() {
   const undoTimerRef = useRef<number | null>(null)
   const today = dateKey()
 
+  useEffect(() => {
+    const checkReminders = () => {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+      const now = Date.now()
+      for (const task of state.tasks) {
+        if (task.completedAt || !task.reminderAt) continue
+        const at = new Date(task.reminderAt).getTime()
+        if (Number.isNaN(at) || at > now || now - at > 5 * 60 * 1000) continue
+        const sentKey = `todo-reminder-sent:${task.id}:${task.reminderAt}`
+        try {
+          if (localStorage.getItem(sentKey)) continue
+          localStorage.setItem(sentKey, '1')
+        } catch {
+          // localStorage 不可用时仍允许提醒
+        }
+        const notification = new Notification('Todo 提醒', {
+          body: task.title || '未命名任务',
+          tag: task.id,
+        })
+        notification.onclick = () => {
+          window.focus()
+          notification.close()
+        }
+      }
+    }
+    checkReminders()
+    const timer = window.setInterval(checkReminders, 30_000)
+    return () => window.clearInterval(timer)
+  }, [state.tasks])
+
   const searched = query.trim().length > 0 || tagFilter !== null
 
   const view = useMemo(
@@ -157,6 +187,7 @@ export default function App() {
       setCheckedIds(new Set([taskId]))
       setSelectedTaskId(taskId)
     }
+    setShowDetail(true)
   }
 
   function handleAddTasks(titles: string[]) {
@@ -542,6 +573,7 @@ export default function App() {
         onReorderTasks={(ids, direction) =>
           dispatch({ type: 'REORDER_TASKS', payload: { ids, direction } })
         }
+        onReorderMyDay={(ids) => dispatch({ type: 'REORDER_MY_DAY', payload: { ids } })}
         onAddTasks={handleAddTasks}
         onUpdateList={handleUpdateList}
         onUpdateMyDayColor={(color) =>
@@ -553,6 +585,7 @@ export default function App() {
         onBatchMove={handleBatchMove}
         onBatchDelete={handleBatchDelete}
         onClearChecked={handleClearChecked}
+        onBlankClick={() => setShowDetail(false)}
       />
 
       {showDetail && (

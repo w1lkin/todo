@@ -93,7 +93,7 @@ describe('recurrence', () => {
 })
 
 describe('todoReducer', () => {
-  it('adds tasks at the top of a list and supports my day', () => {
+  it('adds tasks at the bottom of a list and supports my day', () => {
     let state = createInitialState()
     const listId = state.lists[0].id
     state = run(state, {
@@ -101,13 +101,19 @@ describe('todoReducer', () => {
       payload: { title: '第一条', listId, addToMyDay: true, myDayDate: '2026-12-23' },
     })
     state = run(state, { type: 'ADD_TASK', payload: { title: '第二条', listId } })
-    expect(state.tasks.map((task) => task.title)).toEqual(['第二条', '第一条'])
-    expect(state.tasks[1].myDayDate).toBe('2026-12-23')
-    expect(state.tasks[0].myDayDate).toBeNull()
-    expect(state.tasks[0].position).toBeLessThan(state.tasks[1].position)
+    const first = state.tasks.find((task) => task.title === '第一条')!
+    const second = state.tasks.find((task) => task.title === '第二条')!
+    const list = state.lists.find((item) => item.id === listId)!
+    expect(sortTasksForList(state.tasks, list).map((task) => task.title)).toEqual([
+      '第一条',
+      '第二条',
+    ])
+    expect(first.myDayDate).toBe('2026-12-23')
+    expect(second.myDayDate).toBeNull()
+    expect(first.position).toBeLessThan(second.position)
   })
 
-  it('shows new tasks at the top for descending lists like macOS', () => {
+  it('shows new tasks at the bottom for descending lists like macOS', () => {
     let state = createInitialState()
     const listId = state.lists[0].id
     state = run(state, { type: 'ADD_LIST', payload: { id: 'desc', name: '降序' } })
@@ -122,7 +128,7 @@ describe('todoReducer', () => {
       state.tasks.filter((task) => task.listId === list.id),
       list,
     )
-    expect(ordered.map((task) => task.title)).toEqual(['二', '一'])
+    expect(ordered.map((task) => task.title)).toEqual(['一', '二'])
     expect(listId).not.toBe('desc')
   })
 
@@ -215,6 +221,73 @@ describe('selectors', () => {
     expect(search.isSearch).toBe(true)
     expect(search.active.map((task) => task.title)).toEqual(['Alpha 任务'])
     expect(parseSelection(`list:${listId}`)).toEqual({ kind: 'list', listId })
+  })
+
+  it('reorders my day tasks by the given id order', () => {
+    let state = createInitialState()
+    const listId = state.lists[0].id
+    const today = '2026-12-23'
+    for (const title of ['A', 'B', 'C']) {
+      state = run(state, { type: 'ADD_TASK', payload: { title, listId } })
+    }
+    const [a, b, c] = state.tasks.map((task) => task.id)
+    for (const id of [a, b, c]) {
+      state = run(state, { type: 'TOGGLE_MY_DAY', payload: { id, date: today } })
+    }
+    state = run(state, { type: 'REORDER_MY_DAY', payload: { ids: [c, a, b] } })
+    const positions = Object.fromEntries(
+      state.tasks.map((task) => [task.id, task.myDayPosition]),
+    )
+    expect(positions[c]).toBe(0)
+    expect(positions[a]).toBe(1)
+    expect(positions[b]).toBe(2)
+  })
+
+  it('reorders steps by the given id order', () => {
+    let state = createInitialState()
+    const listId = state.lists[0].id
+    state = run(state, { type: 'ADD_TASK', payload: { title: '任务', listId } })
+    const taskId = state.tasks[0].id
+    for (const title of ['步骤1', '步骤2', '步骤3']) {
+      state = run(state, { type: 'ADD_STEP', payload: { taskId, title } })
+    }
+    const stepIds = state.steps.filter((step) => step.taskId === taskId).map((step) => step.id)
+    state = run(state, {
+      type: 'REORDER_STEPS',
+      payload: { taskId, ids: [stepIds[2], stepIds[0], stepIds[1]] },
+    })
+    const positions = Object.fromEntries(
+      state.steps
+        .filter((step) => step.taskId === taskId)
+        .map((step) => [step.id, step.position]),
+    )
+    expect(positions[stepIds[2]]).toBe(0)
+    expect(positions[stepIds[0]]).toBe(1)
+    expect(positions[stepIds[1]]).toBe(2)
+  })
+
+  it('automatically adds a task to my day when its due date is today', () => {
+    let state = createInitialState()
+    const listId = state.lists[0].id
+    state = run(state, { type: 'ADD_TASK', payload: { title: '今天截止', listId } })
+    const taskId = state.tasks[0].id
+    state = run(state, {
+      type: 'UPDATE_TASK',
+      payload: { id: taskId, patch: { dueDate: '2026-12-23' }, today: '2026-12-23' },
+    })
+    expect(taskIn(state).myDayDate).toBe('2026-12-23')
+    const myDay = buildTaskView(state, smartSelection('myDay'), '2026-12-23', '')
+    expect(myDay.tasks.map((task) => task.id)).toEqual([taskId])
+    expect(myDay.suggestions).toHaveLength(0)
+
+    state = run(state, { type: 'ADD_TASK', payload: { title: '明天截止', listId } })
+    const tomorrowId = state.tasks[0].id
+    state = run(state, {
+      type: 'UPDATE_TASK',
+      payload: { id: tomorrowId, patch: { dueDate: '2026-12-24' }, today: '2026-12-23' },
+    })
+    const tomorrow = state.tasks.find((task) => task.id === tomorrowId)
+    expect(tomorrow?.myDayDate).toBeNull()
   })
 
   it('normalizes malformed backup data safely', () => {
@@ -407,7 +480,7 @@ describe('macOS-aligned list and sidebar operations', () => {
     expect(tomorrow.suggestions.map((task) => task.id)).not.toContain(normal.id)
 
     const listView = buildTaskView(state, `list:${listId}`, '2026-12-23', '')
-    expect(listView.tasks.map((task) => task.id)).toEqual([normal.id, report.id])
+    expect(listView.tasks.map((task) => task.id)).toEqual([report.id, normal.id])
   })
 
   it('moves batch tasks to the bottom of the target list and clears my day', () => {

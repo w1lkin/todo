@@ -3,7 +3,6 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
-    @State private var showDetail = true
 
     var body: some View {
         NavigationSplitView {
@@ -35,7 +34,7 @@ struct ContentView: View {
             ZStack {
                 Color(nsColor: .textBackgroundColor)
                     .ignoresSafeArea()
-                if showDetail {
+                if model.showDetail {
                     if model.detailTask != nil {
                         TaskDetailView()
                     } else {
@@ -51,7 +50,7 @@ struct ContentView: View {
         .navigationSplitViewStyle(.balanced)
         .preferredColorScheme(colorScheme)
         .onReceive(NotificationCenter.default.publisher(for: .toggleDetailPane)) { _ in
-            showDetail.toggle()
+            model.showDetail.toggle()
         }
         .alert("出错了", isPresented: Binding(
             get: { model.errorMessage != nil },

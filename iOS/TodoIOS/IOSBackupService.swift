@@ -287,6 +287,7 @@ extension IOSAppModel {
         checkedIds.removeAll()
         closeTask()
         undo = nil
+        myDaySyncedDay = nil
         reload()
         Task { await rescheduleNotifications() }
     }

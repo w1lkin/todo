@@ -116,7 +116,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.attachments.isEmpty)
     }
 
-    func testNewTaskAtTopAndMoveTaskBetweenLists() async throws {
+    func testNewTaskAtBottomAndMoveTaskBetweenLists() async throws {
         let dir = makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let model = AppModel(dataDir: dir, notificationsEnabled: false)
@@ -125,10 +125,10 @@ final class AppModelTests: XCTestCase {
         model.select(.list(list.id))
         model.addTask(title: "已有任务")
         model.addTask(title: "最新任务")
-        XCTAssertEqual(model.tasks.map(\.title), ["最新任务", "已有任务"])
+        XCTAssertEqual(model.tasks.map(\.title), ["已有任务", "最新任务"])
         XCTAssertEqual(model.listCounts[list.id], 2)
 
-        let latestId = try XCTUnwrap(model.tasks.first?.id)
+        let latestId = try XCTUnwrap(model.tasks.last?.id)
         model.createList(name: "工作")
         let work = try XCTUnwrap(model.lists.first { $0.name == "工作" })
         XCTAssertEqual(model.selection, .list(work.id))
@@ -141,7 +141,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.tasks.map(\.title), ["已有任务"])
     }
 
-    func testAddTaskAtTopForDescendingPositionList() async throws {
+    func testAddTaskAtBottomForDescendingPositionList() async throws {
         let dir = makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let model = AppModel(dataDir: dir, notificationsEnabled: false)
@@ -151,7 +151,7 @@ final class AppModelTests: XCTestCase {
         model.updateList(id: list.id) { $0.sortDirection = .desc }
         model.addTask(title: "第一个")
         model.addTask(title: "第二个")
-        XCTAssertEqual(model.tasks.map(\.title), ["第二个", "第一个"])
+        XCTAssertEqual(model.tasks.map(\.title), ["第一个", "第二个"])
     }
 
     func testSidebarVisibilityDefaultsPersistenceAndSelectionFallback() async throws {

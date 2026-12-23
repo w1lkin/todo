@@ -24,7 +24,32 @@ export default function SettingsDialog({
   onClose,
 }: SettingsDialogProps) {
   const [tab, setTab] = useState<'general' | 'data'>('general')
+  const [notifPermission, setNotifPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission))
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const notifLabel =
+    notifPermission === 'unsupported'
+      ? '当前浏览器不支持'
+      : notifPermission === 'granted'
+        ? '已允许'
+        : notifPermission === 'denied'
+          ? '已拒绝（需在浏览器站点设置中恢复）'
+          : '未授权'
+
+  const requestNotificationPermission = async () => {
+    if (typeof Notification === 'undefined') return
+    const result = await Notification.requestPermission()
+    setNotifPermission(result)
+  }
+
+  const sendTestNotification = () => {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    new Notification('Todo 测试通知', {
+      body: '通知已开启，到达提醒时间时会在这里提示你。',
+    })
+  }
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -138,6 +163,33 @@ export default function SettingsDialog({
                     )
                   })}
                 </div>
+              </section>
+
+              <section className="settings-section">
+                <h3>通知</h3>
+                <div className="settings-row">
+                  <span className="settings-label">通知权限</span>
+                  <span className="settings-value">{notifLabel}</span>
+                </div>
+                <div className="settings-button-row">
+                  <button
+                    type="button"
+                    className="settings-action-btn"
+                    disabled={notifPermission === 'granted' || notifPermission === 'unsupported'}
+                    onClick={requestNotificationPermission}
+                  >
+                    请求通知权限
+                  </button>
+                  <button
+                    type="button"
+                    className="settings-action-btn"
+                    disabled={notifPermission !== 'granted'}
+                    onClick={sendTestNotification}
+                  >
+                    发送测试通知
+                  </button>
+                </div>
+                <p className="settings-hint">网页版提醒仅在页面打开时触发。</p>
               </section>
             </>
           ) : (

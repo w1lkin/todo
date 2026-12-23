@@ -98,6 +98,15 @@ struct TaskDetailView: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(model.steps) { step in
                 StepRowView(step: step)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .draggable(step.id)
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let moving = items.first, moving != step.id,
+                              model.steps.contains(where: { $0.id == moving }) else { return false }
+                        model.reorderStep(movingId: moving, targetId: step.id)
+                        return true
+                    }
             }
             HStack(spacing: 8) {
                 Image(systemName: "plus")
@@ -122,14 +131,16 @@ struct TaskDetailView: View {
     private func actionRows(_ task: TaskItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             actionRow(icon: "sun.max",
-                      title: isInMyDay(task) ? "从“我的一天”移除" : "添加到“我的一天”") {
+                      title: isInMyDay(task) ? "从“我的一天”移除" : "添加到“我的一天”",
+                      active: isInMyDay(task)) {
                 model.toggleMyDay(taskId: task.id)
             }
 
             actionRow(icon: "bell",
                       title: task.reminderAt == nil
                         ? "提醒我"
-                        : "提醒我 · \(TaskRowView.reminderText(task.reminderAt!))") {
+                        : "提醒我 · \(TaskRowView.reminderText(task.reminderAt!))",
+                      active: task.reminderAt != nil) {
                 openReminderPopover(task)
             }
             .popover(isPresented: $showReminderPopover, arrowEdge: .trailing) { reminderPopover }
@@ -137,7 +148,8 @@ struct TaskDetailView: View {
             actionRow(icon: "calendar",
                       title: task.dueDate == nil
                         ? "添加截止日期"
-                        : "截止日期 · \(TaskRowView.dayText(task.dueDate!))") {
+                        : "截止日期 · \(TaskRowView.dayText(task.dueDate!))",
+                      active: task.dueDate != nil) {
                 openDuePopover(task)
             }
             .popover(isPresented: $showDuePopover, arrowEdge: .trailing) { duePopover }
@@ -145,7 +157,8 @@ struct TaskDetailView: View {
             actionRow(icon: "repeat",
                       title: task.recurrence.isActive
                         ? "重复 · \(recurrenceSummary(task.recurrence))"
-                        : "重复") {
+                        : "重复",
+                      active: task.recurrence.isActive) {
                 showDuePopover = false
                 showReminderPopover = false
                 repeatCustomizing = false
@@ -167,7 +180,7 @@ struct TaskDetailView: View {
                     showLinkSheet = true
                 }
             } label: {
-                rowLabel(icon: "paperclip", title: "添加文件")
+                rowLabel(icon: "paperclip", title: "添加文件", active: !model.attachments.isEmpty)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -190,22 +203,22 @@ struct TaskDetailView: View {
         }
     }
 
-    private func actionRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
+    private func actionRow(icon: String, title: String, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            rowLabel(icon: icon, title: title)
+            rowLabel(icon: icon, title: title, active: active)
         }
         .buttonStyle(.plain)
     }
 
-    private func rowLabel(icon: String, title: String) -> some View {
+    private func rowLabel(icon: String, title: String, active: Bool = false) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(active ? Color.accentColor : Color.secondary)
                 .frame(width: 18)
             Text(title)
                 .font(.system(size: 12))
-                .foregroundStyle(.primary)
+                .foregroundStyle(active ? Color.accentColor : Color.primary)
                 .lineLimit(1)
             Spacer(minLength: 4)
         }
@@ -274,7 +287,7 @@ struct TaskDetailView: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Text("由 \(Self.userName) 创建 \(Self.dateText(task.createdAt))")
+            Text("由 Todo 创建 \(Self.dateText(task.createdAt))")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -667,11 +680,6 @@ struct TaskDetailView: View {
             date = calendar.date(byAdding: .day, value: 1, to: date) ?? Date().addingTimeInterval(3600)
         }
         return date
-    }
-
-    private static var userName: String {
-        let full = NSFullUserName().trimmingCharacters(in: .whitespacesAndNewlines)
-        return full.isEmpty ? "Todo" : full
     }
 
     private static func dateText(_ date: Date) -> String {

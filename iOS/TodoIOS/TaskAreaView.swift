@@ -4,6 +4,7 @@ import TodoCore
 private struct IOSListTaskGroup: Identifiable {
     let id: String
     let name: String
+    let icon: String
     let tasks: [TaskItem]
 }
 
@@ -96,20 +97,9 @@ struct TaskAreaView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                Button {
+                IOSBackButton(title: "列表", tint: headerTint) {
                     onOpenSidebar()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 20, weight: .medium))
-                        Text("列表")
-                            .font(.system(size: 17))
-                    }
-                    .foregroundStyle(headerTint)
-                    .frame(minHeight: 40)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("返回列表")
 
                 Spacer(minLength: 0)
 
@@ -325,7 +315,8 @@ struct TaskAreaView: View {
                 if !model.tasks.isEmpty {
                     Section {
                         ForEach(model.tasks) { task in
-                            taskRow(task, showsListName: showsListNameInRows)
+                            taskRow(task, showsListName: showsListNameInRows,
+                                    reorderable: model.canReorderTasks && !selecting)
                         }
                     }
                 }
@@ -350,10 +341,20 @@ struct TaskAreaView: View {
         } else {
             List {
                 ForEach(model.plannedGroups, id: \.title) { group in
-                    Section(group.title) {
+                    Section {
                         ForEach(group.tasks) { task in
                             taskRow(task, showsListName: true)
                         }
+                    } header: {
+                        HStack {
+                            Text(group.title)
+                            Spacer()
+                            Text("\(group.tasks.count)")
+                                .monospacedDigit()
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textCase(nil)
                     }
                 }
             }
@@ -366,8 +367,23 @@ struct TaskAreaView: View {
         model.lists.compactMap { list in
             let items = model.completedTasks.filter { $0.listId == list.id }
             guard !items.isEmpty else { return nil }
-            return IOSListTaskGroup(id: list.id, name: list.name, tasks: items)
+            return IOSListTaskGroup(id: list.id, name: list.name, icon: list.displayIcon, tasks: items)
         }
+    }
+
+    private func groupSectionHeader(_ group: IOSListTaskGroup, showsIcon: Bool) -> some View {
+        HStack(spacing: 6) {
+            if showsIcon {
+                Text(group.icon)
+            }
+            Text(group.name)
+            Spacer()
+            Text("\(group.tasks.count)")
+                .monospacedDigit()
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .textCase(nil)
     }
 
     @ViewBuilder
@@ -378,10 +394,12 @@ struct TaskAreaView: View {
         } else {
             List {
                 ForEach(completedByList) { group in
-                    Section(group.name) {
+                    Section {
                         ForEach(group.tasks) { task in
                             taskRow(task, showsListName: false)
                         }
+                    } header: {
+                        groupSectionHeader(group, showsIcon: true)
                     }
                 }
             }
@@ -394,7 +412,7 @@ struct TaskAreaView: View {
         model.lists.compactMap { list in
             let items = model.searchResults.filter { $0.listId == list.id }
             guard !items.isEmpty else { return nil }
-            return IOSListTaskGroup(id: list.id, name: list.name, tasks: items)
+            return IOSListTaskGroup(id: list.id, name: list.name, icon: list.displayIcon, tasks: items)
         }
     }
 
@@ -414,10 +432,12 @@ struct TaskAreaView: View {
             } else {
                 List {
                     ForEach(searchByList) { group in
-                        Section(group.name) {
+                        Section {
                             ForEach(group.tasks) { task in
                                 taskRow(task, showsListName: false)
                             }
+                        } header: {
+                            groupSectionHeader(group, showsIcon: true)
                         }
                     }
                 }
@@ -578,20 +598,49 @@ struct TaskAreaView: View {
         }
     }
 
-    private func taskRow(_ task: TaskItem, showsListName: Bool) -> some View {
-        rowChrome(
-            IOSTaskRow(
-                task: task,
-                showsListName: showsListName,
-                isSelecting: selecting,
-                isChecked: model.checkedIds.contains(task.id),
-                cardStyle: isThemedList,
-                onOpen: { onOpenTask(task.id) },
-                onToggleSelect: { model.toggleChecked(taskId: task.id) }
+    private func taskRow(
+        _ task: TaskItem,
+        showsListName: Bool,
+        reorderable: Bool = false
+    ) -> some View {
+        reorderableRow(
+            rowChrome(
+                IOSTaskRow(
+                    task: task,
+                    showsListName: showsListName,
+                    isSelecting: selecting,
+                    isChecked: model.checkedIds.contains(task.id),
+                    cardStyle: isThemedList,
+                    onOpen: { onOpenTask(task.id) },
+                    onToggleSelect: { model.toggleChecked(taskId: task.id) }
+                )
             )
+            .contentShape(Rectangle())
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                swipeActions(for: task)
+            },
+            reorderable: reorderable,
+            id: task.id
         )
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            swipeActions(for: task)
+    }
+
+    @ViewBuilder
+    private func reorderableRow<Content: View>(
+        _ content: Content,
+        reorderable: Bool,
+        id: String
+    ) -> some View {
+        if reorderable {
+            content
+                .draggable(id)
+                .dropDestination(for: String.self) { items, _ in
+                    guard let moving = items.first, moving != id,
+                          model.tasks.contains(where: { $0.id == moving }) else { return false }
+                    model.reorderTasks(movingId: moving, targetId: id)
+                    return true
+                }
+        } else {
+            content
         }
     }
 
@@ -905,9 +954,9 @@ struct IOSTaskBadges: View {
             items.append(IOSBadgeData(id: "due", icon: "calendar", emoji: nil,
                                       text: IOSText.dayText(due), color: IOSText.dueColor(due)))
         }
-        if task.reminderAt != nil {
+        if let reminder = task.reminderAt {
             items.append(IOSBadgeData(id: "reminder", icon: "bell", emoji: nil,
-                                      text: nil, color: .secondary))
+                                      text: IOSText.reminderText(reminder), color: .secondary))
         }
         if task.recurrence.isActive {
             items.append(IOSBadgeData(id: "repeat", icon: "arrow.triangle.2.circlepath", emoji: nil,

@@ -244,11 +244,13 @@ export function normalizeState(raw: unknown): AppState {
     ? raw.hiddenSidebarItems.filter((token): token is string => typeof token === 'string')
     : [...DEFAULT_HIDDEN_SIDEBAR_ITEMS]
 
+  const syncedTasks = syncDueTodayIntoMyDay(tasks, dateKey())
+
   return {
     version: 1,
     lists,
     groups,
-    tasks,
+    tasks: syncedTasks,
     steps,
     attachments,
     hiddenSidebarItems: Array.from(new Set(hiddenRaw)),
@@ -296,6 +298,7 @@ export type TodoAction =
             | 'myDayDate'
           >
         >
+        today?: string
       }
     }
   | { type: 'DELETE_TASK'; payload: { id: string } }
@@ -316,7 +319,9 @@ export type TodoAction =
       type: 'REORDER_TASKS'
       payload: { ids: string[]; direction?: SortDirection }
     }
+  | { type: 'REORDER_MY_DAY'; payload: { ids: string[] } }
   | { type: 'ADD_STEP'; payload: { taskId: string; title: string } }
+  | { type: 'REORDER_STEPS'; payload: { taskId: string; ids: string[] } }
   | { type: 'TOGGLE_STEP'; payload: { id: string } }
   | { type: 'UPDATE_STEP'; payload: { id: string; title: string } }
   | { type: 'DELETE_STEP'; payload: { id: string } }
@@ -401,6 +406,19 @@ function nextMyDayPosition(tasks: Task[], date: string): number {
   return max + 1
 }
 
+function syncDueTodayIntoMyDay(tasks: Task[], today: string): Task[] {
+  const needsSync = tasks.some(
+    (task) => !task.completedAt && task.dueDate === today && task.myDayDate !== today,
+  )
+  if (!needsSync) return tasks
+  let nextPosition = nextMyDayPosition(tasks, today)
+  const now = new Date().toISOString()
+  return tasks.map((task) => {
+    if (task.completedAt || task.dueDate !== today || task.myDayDate === today) return task
+    return { ...task, myDayDate: today, myDayPosition: nextPosition++, updatedAt: now }
+  })
+}
+
 function makeDefaultList(now: string): TodoList {
   return {
     id: uid(),
@@ -430,8 +448,8 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
         : null
       const position =
         list.sortDirection === 'desc'
-          ? nextBottomPosition(state.tasks, list.id)
-          : nextTopPosition(state.tasks, list.id)
+          ? nextTopPosition(state.tasks, list.id)
+          : nextBottomPosition(state.tasks, list.id)
       const task: Task = {
         id: uid(),
         listId: list.id,
@@ -466,11 +484,26 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
           daysOfWeek: patch.recurrence.daysOfWeek ?? existing.recurrence.daysOfWeek ?? [],
         }
       }
+      const today = action.payload.today ?? dateKey()
       return {
         ...state,
-        tasks: state.tasks.map((task) =>
-          task.id === existing.id ? { ...task, ...patch, updatedAt: now } : task,
-        ),
+        tasks: state.tasks.map((task) => {
+          if (task.id !== existing.id) return task
+          let updated = { ...task, ...patch, updatedAt: now }
+          if (
+            patch.dueDate !== undefined &&
+            updated.dueDate === today &&
+            !updated.completedAt &&
+            updated.myDayDate !== today
+          ) {
+            updated = {
+              ...updated,
+              myDayDate: today,
+              myDayPosition: nextMyDayPosition(state.tasks, today),
+            }
+          }
+          return updated
+        }),
       }
     }
 
@@ -658,6 +691,31 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
           const position = rank.get(task.id)
           if (position === undefined) return task
           return { ...task, position, updatedAt: now }
+        }),
+      }
+    }
+
+    case 'REORDER_STEPS': {
+      const rank = new Map(action.payload.ids.map((id, index) => [id, index]))
+      return {
+        ...state,
+        steps: state.steps.map((step) =>
+          step.taskId === action.payload.taskId && rank.has(step.id)
+            ? { ...step, position: rank.get(step.id)! }
+            : step,
+        ),
+      }
+    }
+
+    case 'REORDER_MY_DAY': {
+      const now = new Date().toISOString()
+      const rank = new Map(action.payload.ids.map((id, index) => [id, index]))
+      return {
+        ...state,
+        tasks: state.tasks.map((task) => {
+          const position = rank.get(task.id)
+          if (position === undefined || task.myDayDate == null) return task
+          return { ...task, myDayPosition: position, updatedAt: now }
         }),
       }
     }

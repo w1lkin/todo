@@ -34,6 +34,7 @@ private enum SidebarConfirm: Identifiable {
 struct IOSSidebarView: View {
     @Environment(IOSAppModel.self) private var model
     let onClose: () -> Void
+    var onOpenSettings: () -> Void = {}
 
     @State private var prompt: SidebarPrompt?
     @State private var promptText = ""
@@ -78,6 +79,10 @@ struct IOSSidebarView: View {
             }
             bottomBar
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             if model.searched {
                 showSearchField = true
@@ -143,10 +148,25 @@ struct IOSSidebarView: View {
             }
             .frame(width: 38, height: 38)
 
-            Text("Todo")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Todo")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.primary)
+                Text("本地待办")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
             Spacer(minLength: 0)
+            Button {
+                onOpenSettings()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 40, height: 40)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("设置")
             Button {
                 toggleSearch()
             } label: {
@@ -235,9 +255,8 @@ struct IOSSidebarView: View {
            model.isSidebarItemVisible(SidebarVisibility.list(defaultList.id)) {
             sidebarRow(
                 icon: AnyView(
-                    Image(systemName: "house")
+                    Text(defaultList.displayIcon)
                         .font(.system(size: 18))
-                        .foregroundStyle(Color.accentColor)
                 ),
                 title: defaultList.name,
                 count: 0,
@@ -266,7 +285,7 @@ struct IOSSidebarView: View {
         case SidebarVisibility.myDay: return "sun.max"
         case SidebarVisibility.important: return "star"
         case SidebarVisibility.planned: return "calendar"
-        case SidebarVisibility.all: return "tray.full"
+        case SidebarVisibility.all: return "infinity"
         case SidebarVisibility.completed: return "checkmark.circle"
         default: return "list.bullet"
         }
@@ -278,6 +297,7 @@ struct IOSSidebarView: View {
         count: Int,
         showCount: Bool,
         active: Bool,
+        reserveTrailing: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -296,7 +316,8 @@ struct IOSSidebarView: View {
                         .monospacedDigit()
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
+            .padding(.trailing, reserveTrailing ? 48 : 16)
             .frame(height: 52)
             .background(active ? selectedRowColor : Color.clear)
             .contentShape(Rectangle())
@@ -321,23 +342,62 @@ struct IOSSidebarView: View {
         }
     }
 
+    @ViewBuilder
     private func listRow(_ list: TaskList, indented: Bool) -> some View {
         let active = model.selectedList?.id == list.id && !model.isSearching
-        return sidebarRow(
-            icon: AnyView(
-                Text(list.displayIcon)
-                    .font(.system(size: 21))
-            ),
-            title: list.name,
-            count: model.listCounts[list.id] ?? 0,
-            showCount: true,
-            active: active
-        ) {
-            model.select(.list(list.id))
-            onClose()
+        let reorderable = !list.isDefault && !indented && list.groupId == nil
+        if reorderable {
+            ZStack(alignment: .trailing) {
+                sidebarRow(
+                    icon: AnyView(
+                        Text(list.displayIcon)
+                            .font(.system(size: 21))
+                    ),
+                    title: list.name,
+                    count: model.listCounts[list.id] ?? 0,
+                    showCount: true,
+                    active: active,
+                    reserveTrailing: true
+                ) {
+                    model.select(.list(list.id))
+                    onClose()
+                }
+                .draggable(list.id)
+                .dropDestination(for: String.self) { items, _ in
+                    guard let moving = items.first, moving != list.id,
+                          model.lists.contains(where: { $0.id == moving }) else { return false }
+                    model.reorderList(movingId: moving, targetId: list.id)
+                    return true
+                }
+
+                Menu {
+                    listMenu(list)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .padding(.trailing, 4)
+            }
+        } else {
+            sidebarRow(
+                icon: AnyView(
+                    Text(list.displayIcon)
+                        .font(.system(size: 21))
+                ),
+                title: list.name,
+                count: model.listCounts[list.id] ?? 0,
+                showCount: true,
+                active: active
+            ) {
+                model.select(.list(list.id))
+                onClose()
+            }
+            .padding(.leading, indented ? 20 : 0)
+            .contextMenu { listMenu(list) }
         }
-        .padding(.leading, indented ? 20 : 0)
-        .contextMenu { listMenu(list) }
     }
 
     private func groupHeader(_ group: ListGroup) -> some View {

@@ -66,6 +66,7 @@ final class IOSAppModel {
     var appearance = "system"
     var myDayThemeColor = "blue"
     var isLoaded = false
+    var myDaySyncedDay: String?
 
     /// 与 Widget Extension 共享的 App Group 数据目录。
     static let appGroupIdentifier = "group.local.welkin.todo"
@@ -184,6 +185,7 @@ final class IOSAppModel {
             hiddenSidebarItems = SidebarVisibility.defaultHidden
         }
         lists = try environment.lists.all()
+        myDaySyncedDay = nil
     }
 
     private func cleanupOldData() throws {
@@ -210,9 +212,17 @@ final class IOSAppModel {
         reload()
     }
 
+    private func syncDueTodayIntoMyDayIfNeeded(_ env: IOSEnvironment) {
+        let today = DateCodec.day(Date())
+        guard myDaySyncedDay != today else { return }
+        myDaySyncedDay = today
+        try? env.tasks.syncDueTodayIntoMyDay(now: Date())
+    }
+
     func reload() {
         guard let env else { return }
         do {
+            syncDueTodayIntoMyDayIfNeeded(env)
             lists = try env.lists.all()
             groups = try env.lists.groups()
             listCounts = (try? env.tasks.incompleteCounts()) ?? [:]
@@ -436,6 +446,19 @@ final class IOSAppModel {
         persistListOrder(reorderable)
     }
 
+    /// 长按拖动：将列表移动到目标列表所在位置。
+    func reorderList(movingId: String, targetId: String) {
+        guard movingId != targetId else { return }
+        var reorderable = lists.filter {
+            !$0.isDefault && $0.groupId == nil && isSidebarItemVisible(SidebarVisibility.list($0.id))
+        }
+        guard let from = reorderable.firstIndex(where: { $0.id == movingId }),
+              let to = reorderable.firstIndex(where: { $0.id == targetId }) else { return }
+        let moved = reorderable.remove(at: from)
+        reorderable.insert(moved, at: min(to, reorderable.count))
+        persistListOrder(reorderable)
+    }
+
     private func persistListOrder(_ reorderable: [TaskList]) {
         guard let env else { return }
         let defaultList = lists.first { $0.isDefault }
@@ -530,11 +553,11 @@ final class IOSAppModel {
                 }
                 created.append(task)
             }
-            var anchor = descending ? existing.last?.position : existing.first?.position
-            for var task in created.reversed() {
+            var anchor = descending ? existing.first?.position : existing.last?.position
+            for var task in created {
                 let position = descending
-                    ? FractionalPosition.between(anchor, nil)
-                    : FractionalPosition.between(nil, anchor)
+                    ? FractionalPosition.between(nil, anchor)
+                    : FractionalPosition.between(anchor, nil)
                 task.position = position
                 try env.tasks.update(task)
                 anchor = position
@@ -706,13 +729,52 @@ final class IOSAppModel {
     }
 
     func moveTasks(fromOffsets: IndexSet, toOffset: Int) {
-        guard let list = selectedList, list.sortOrder == .position, !searched else { return }
+        guard canReorderTasks else { return }
         var ids = tasks.map(\.id)
         let moving = fromOffsets.sorted().map { ids[$0] }
         fromOffsets.sorted(by: >).forEach { ids.remove(at: $0) }
         let removedBefore = fromOffsets.filter { $0 < toOffset }.count
         ids.insert(contentsOf: moving, at: toOffset - removedBefore)
-        applyTaskOrder(ids: ids)
+        applyCurrentTaskOrder(ids: ids)
+    }
+
+    /// 长按拖动：将任务移动到目标任务所在位置。
+    func reorderTasks(movingId: String, targetId: String) {
+        guard canReorderTasks, movingId != targetId else { return }
+        var ids = tasks.map(\.id)
+        guard let from = ids.firstIndex(of: movingId),
+              let to = ids.firstIndex(of: targetId) else { return }
+        let moved = ids.remove(at: from)
+        ids.insert(moved, at: min(to, ids.count))
+        applyCurrentTaskOrder(ids: ids)
+    }
+
+    var canReorderTasks: Bool {
+        guard !searched else { return false }
+        switch selection {
+        case .myDay:
+            return true
+        case .list:
+            return selectedList?.sortOrder == .position
+        default:
+            return false
+        }
+    }
+
+    private func applyCurrentTaskOrder(ids: [String]) {
+        if selection == .myDay {
+            applyMyDayOrder(ids: ids)
+        } else {
+            applyTaskOrder(ids: ids)
+        }
+    }
+
+    private func applyMyDayOrder(ids: [String]) {
+        guard let env else { return }
+        do {
+            try env.tasks.reorderMyDay(day: DateCodec.day(Date()), ids: ids)
+            reload()
+        } catch { errorMessage = error.localizedDescription }
     }
 
     func applyTaskOrder(ids: [String]) {
@@ -774,6 +836,20 @@ final class IOSAppModel {
         guard let env else { return }
         do { try env.steps.delete(id: id); reload() }
         catch { errorMessage = error.localizedDescription }
+    }
+
+    /// 长按拖动：将步骤移动到目标步骤所在位置。
+    func reorderStep(movingId: String, targetId: String) {
+        guard let env, let taskId = detailTaskId, movingId != targetId else { return }
+        var ids = steps.map(\.id)
+        guard let from = ids.firstIndex(of: movingId),
+              let to = ids.firstIndex(of: targetId) else { return }
+        let moved = ids.remove(at: from)
+        ids.insert(moved, at: min(to, ids.count))
+        do {
+            try env.steps.reorder(taskId: taskId, ids: ids)
+            reload()
+        } catch { errorMessage = error.localizedDescription }
     }
 
     // MARK: 附件
