@@ -1,14 +1,18 @@
 #!/bin/zsh
 set -euo pipefail
-cd "$(dirname "$0")/.."
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+MACOS_DIR="$ROOT/macOS"
+cd "$MACOS_DIR"
 swift build -c release
-APP_DIR="$PWD/Todo.app"
+BIN_DIR="$(swift build -c release --show-bin-path)"
+cd "$ROOT"
+APP_DIR="$ROOT/Todo.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-swift scripts/make-icon.swift "$PWD/.icon-build"
-iconutil -c icns "$PWD/.icon-build/AppIcon.iconset" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
-rm -rf "$PWD/.icon-build"
-cp ".build/release/Todo" "$APP_DIR/Contents/MacOS/Todo"
+swift "$ROOT/scripts/make-icon.swift" "$ROOT/.icon-build"
+iconutil -c icns "$ROOT/.icon-build/AppIcon.iconset" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+rm -rf "$ROOT/.icon-build"
+cp "$BIN_DIR/Todo" "$APP_DIR/Contents/MacOS/Todo"
 cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

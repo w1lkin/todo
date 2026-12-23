@@ -4,6 +4,10 @@
 .build/
 DerivedData/
 *.xcodeproj
+!iOS/TodoIOS.xcodeproj/
+!iOS/TodoIOS.xcodeproj/**
+xcuserdata/
+*.xcuserstate
 Todo.app/
 .superpowers/
 .icon-build/
