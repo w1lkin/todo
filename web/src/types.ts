@@ -125,23 +125,72 @@ export interface SmartItem {
 export const SMART_VIEWS: SmartItem[] = [
   { key: 'myDay', label: '我的一天' },
   { key: 'important', label: '重要' },
-  { key: 'planned', label: '已计划' },
-  { key: 'all', label: '全部' },
+  { key: 'planned', label: '计划' },
+  { key: 'all', label: '所有' },
   { key: 'completed', label: '已完成' },
 ]
+
+export const DEFAULT_HIDDEN_SIDEBAR_ITEMS = ['important', 'planned', 'all', 'completed']
+
+export function smartVisibilityToken(view: SmartView): string {
+  return view
+}
+
+export function listVisibilityToken(id: string): string {
+  return `list:${id}`
+}
+
+export type ListSortOrder = 'position' | 'created' | 'due' | 'importance' | 'alpha'
+export type SortDirection = 'asc' | 'desc'
+
+export interface ListSortOption {
+  value: ListSortOrder
+  label: string
+  menuLabel: string
+}
+
+export const LIST_SORT_OPTIONS: ListSortOption[] = [
+  { value: 'position', label: '自定义顺序', menuLabel: '与列表顺序一致' },
+  { value: 'created', label: '创建日期', menuLabel: '创建日期' },
+  { value: 'due', label: '截止日期', menuLabel: '截止日期' },
+  { value: 'importance', label: '重要性', menuLabel: '重要性' },
+  { value: 'alpha', label: '字母顺序', menuLabel: '字母顺序' },
+]
+
+export interface ListGroup {
+  id: string
+  name: string
+  collapsed: boolean
+  createdAt: string
+  updatedAt: string
+}
 
 export type RecurrenceType = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
 
 export interface Recurrence {
   type: RecurrenceType
   interval: number
+  daysOfWeek?: number[]
 }
+
+export const RECURRENCE_OPTIONS: { value: RecurrenceType; label: string }[] = [
+  { value: 'none', label: '不重复' },
+  { value: 'daily', label: '每天' },
+  { value: 'weekly', label: '每周' },
+  { value: 'monthly', label: '每月' },
+  { value: 'yearly', label: '每年' },
+]
 
 export interface TodoList {
   id: string
   name: string
   icon: string
   color: ThemeColor
+  isDefault: boolean
+  groupId: string | null
+  sortOrder: ListSortOrder
+  sortDirection: SortDirection
+  showCompleted: boolean
   createdAt: string
   updatedAt: string
 }
@@ -157,6 +206,7 @@ export interface Task {
   important: boolean
   recurrence: Recurrence
   myDayDate: string | null
+  myDayPosition: number | null
   position: number
   createdAt: string
   updatedAt: string
@@ -171,32 +221,66 @@ export interface Step {
   createdAt: string
 }
 
+export type AttachmentKind = 'file' | 'image' | 'link'
+
+export interface Attachment {
+  id: string
+  taskId: string
+  kind: AttachmentKind
+  displayName: string
+  storedPath: string
+  webLink: string | null
+  mime: string | null
+  size: number | null
+  createdAt: string
+}
+
+export type Appearance = 'system' | 'light' | 'dark'
+
 export interface AppState {
   version: 1
   lists: TodoList[]
+  groups: ListGroup[]
   tasks: Task[]
   steps: Step[]
+  attachments: Attachment[]
+  hiddenSidebarItems: string[]
+  appearance: Appearance
 }
 
 export const DEFAULT_ICON = '📋'
 
-export const ICON_PRESETS = [
-  '📋',
-  '📁',
-  '💼',
-  '📚',
-  '🏠',
-  '🛒',
-  '📅',
-  '🎯',
-  '💡',
-  '✈️',
-  '🏃',
-  '❤️',
-  '🎉',
-  '🌱',
-  '🎵',
-  '🍳',
+export const THEME_ICONS: Record<ThemeColor, string> = {
+  blue: '📋',
+  purple: '🎬',
+  green: '✅',
+  red: '📕',
+  orange: '📦',
+  yellow: '🔆',
+  teal: '🌐',
+  pink: '🛍️',
+  brown: '💼',
+  gray: '⚙️',
+}
+
+export interface IconPreset {
+  icon: string
+  title: string
+}
+
+export const ICON_PRESETS: IconPreset[] = [
+  { icon: '📋', title: '清单' },
+  { icon: '📁', title: '文件夹' },
+  { icon: '💼', title: '工作' },
+  { icon: '📚', title: '学习' },
+  { icon: '🏠', title: '家庭' },
+  { icon: '🛒', title: '购物' },
+  { icon: '📅', title: '日程' },
+  { icon: '🎯', title: '目标' },
+  { icon: '💡', title: '想法' },
+  { icon: '✈️', title: '旅行' },
+  { icon: '🏃', title: '运动' },
+  { icon: '❤️', title: '健康' },
 ]
 
 export function uid(): string {

@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import {
+  allTags,
+  buildTaskView,
   dateKey,
+  listIncompleteCounts,
   nextDueDate,
+  parseCustomIconInput,
   parseSelection,
+  plannedGroupsFor,
+  smartSelection,
+  sortTasksForList,
   splitIcon,
+  tagsIn,
+  visibleSmartViews,
   visibleTasksFor,
 } from './logic'
 import { createInitialState, normalizeState, todoReducer, type TodoAction } from './store'
-import type { AppState, Task } from './types'
+import { DEFAULT_HIDDEN_SIDEBAR_ITEMS, type AppState, type Task } from './types'
 
 function run(state: AppState, action: TodoAction): AppState {
   return todoReducer(state, action)
@@ -173,5 +182,192 @@ describe('selectors', () => {
 
   it('computes local date key without UTC drift', () => {
     expect(dateKey(new Date(2026, 11, 23, 23, 30))).toBe('2026-12-23')
+  })
+
+  it('parses tags, groups planned tasks and sorts lists like the macOS app', () => {
+    expect(tagsIn('写 #测试 报告 #TODO #测试')).toEqual(['测试', 'todo'])
+    expect(parseCustomIconInput('')).toBe('📋')
+    expect(parseCustomIconInput('🚀')).toBe('🚀')
+    expect(parseCustomIconInput('📁 工作')).toBe('📁')
+    expect(parseCustomIconInput('工作')).toBe('')
+
+    let state = createInitialState()
+    const listId = state.lists[0].id
+    for (const [title, dueDate] of [
+      ['过期', '2026-12-22'],
+      ['今天', '2026-12-23'],
+      ['明天', '2026-12-24'],
+      ['本周', '2026-12-27'],
+      ['以后', '2027-01-02'],
+    ] as const) {
+      state = run(state, { type: 'ADD_TASK', payload: { title, listId } })
+      const id = state.tasks[0].id
+      state = run(state, { type: 'UPDATE_TASK', payload: { id, patch: { dueDate } } })
+    }
+    const planned = visibleTasksFor(state, 'smart:planned', '2026-12-23', '').active
+    const groups = plannedGroupsFor(planned, '2026-12-23')
+    expect(groups.map((group) => group.title)).toEqual(['已过期', '今天', '明天', '本周', '以后'])
+    expect(groups.map((group) => group.tasks[0].title)).toEqual([
+      '过期',
+      '今天',
+      '明天',
+      '本周',
+      '以后',
+    ])
+
+    const list = { ...state.lists[0], sortOrder: 'due' as const, sortDirection: 'asc' as const }
+    const sorted = sortTasksForList(planned, list).map((task) => task.title)
+    expect(sorted).toEqual(['过期', '今天', '明天', '本周', '以后'])
+    const descending = sortTasksForList(planned, {
+      ...list,
+      sortDirection: 'desc',
+    }).map((task) => task.title)
+    expect(descending).toEqual(['以后', '本周', '明天', '今天', '过期'])
+  })
+})
+
+describe('macOS-aligned list and sidebar operations', () => {
+  it('starts with default hidden smart views and toggles visibility', () => {
+    let state = createInitialState()
+    expect(state.hiddenSidebarItems).toEqual(DEFAULT_HIDDEN_SIDEBAR_ITEMS)
+    expect(visibleSmartViews(state).map((item) => item.key)).toEqual(['myDay'])
+    state = run(state, {
+      type: 'SET_SIDEBAR_VISIBLE',
+      payload: { token: 'planned', visible: true },
+    })
+    expect(visibleSmartViews(state).map((item) => item.key)).toEqual(['myDay', 'planned'])
+    state = run(state, {
+      type: 'SET_SIDEBAR_VISIBLE',
+      payload: { token: 'myDay', visible: false },
+    })
+    expect(visibleSmartViews(state).map((item) => item.key)).toEqual(['planned'])
+  })
+
+  it('deletes lists with macOS confirmation semantics', () => {
+    let state = createInitialState()
+    const defaultId = state.lists[0].id
+    state = run(state, {
+      type: 'ADD_LIST',
+      payload: { id: 'work', name: '📁 工作' },
+    })
+    expect(state.lists.find((list) => list.id === 'work')).toMatchObject({
+      name: '工作',
+      icon: '📁',
+      isDefault: false,
+    })
+
+    state = run(state, { type: 'ADD_TASK', payload: { title: '未完成', listId: 'work' } })
+    const openId = state.tasks[0].id
+    state = run(state, { type: 'ADD_TASK', payload: { title: '已完成', listId: 'work' } })
+    const doneId = state.tasks[0].id
+    state = run(state, { type: 'TOGGLE_COMPLETE', payload: { id: doneId, today: '2026-12-23' } })
+    expect(listIncompleteCounts(state)).toMatchObject({ [defaultId]: 0, work: 1 })
+
+    // 仅删除列表：未完成任务移入默认列表，已完成任务连同步骤删除
+    state = run(state, { type: 'DELETE_LIST', payload: { id: 'work', deleteTasks: false } })
+    expect(state.lists.map((list) => list.id)).toEqual([defaultId])
+    expect(state.tasks.map((task) => task.id)).toEqual([openId])
+    expect(state.tasks[0].listId).toBe(defaultId)
+
+    // 连同任务一起删除
+    state = run(state, { type: 'DELETE_LIST', payload: { id: defaultId, deleteTasks: true } })
+    expect(state.lists).toHaveLength(1)
+    expect(state.lists[0].isDefault).toBe(true)
+    expect(state.lists[0].name).toBe('任务')
+    expect(state.tasks).toHaveLength(0)
+  })
+
+  it('parses emoji names on rename and keeps default list first when reordering', () => {
+    let state = createInitialState()
+    const defaultId = state.lists[0].id
+    state = run(state, { type: 'ADD_LIST', payload: { id: 'a', name: 'A 列表' } })
+    state = run(state, { type: 'ADD_LIST', payload: { id: 'b', name: 'B 列表' } })
+    state = run(state, { type: 'ADD_LIST', payload: { id: 'c', name: 'C 列表' } })
+    state = run(state, {
+      type: 'UPDATE_LIST',
+      payload: { id: 'a', patch: { name: '📚 学习' } },
+    })
+    expect(state.lists.find((list) => list.id === 'a')).toMatchObject({
+      name: '学习',
+      icon: '📚',
+    })
+    state = run(state, { type: 'MOVE_LISTS', payload: { orderedIds: ['c', 'a', 'b'] } })
+    expect(state.lists.map((list) => list.id)).toEqual([defaultId, 'c', 'a', 'b'])
+
+    state = run(state, { type: 'UPDATE_LIST', payload: { id: 'b', patch: { sortOrder: 'alpha', sortDirection: 'desc', showCompleted: false } } })
+    expect(state.lists.find((list) => list.id === 'b')).toMatchObject({
+      sortOrder: 'alpha',
+      sortDirection: 'desc',
+      showCompleted: false,
+    })
+  })
+
+  it('creates and deletes groups while keeping lists', () => {
+    let state = createInitialState()
+    state = run(state, { type: 'ADD_LIST', payload: { id: 'work', name: '工作' } })
+    state = run(state, { type: 'ADD_GROUP', payload: { id: 'g1', name: '分组' } })
+    state = run(state, { type: 'UPDATE_LIST', payload: { id: 'work', patch: { groupId: 'g1' } } })
+    state = run(state, { type: 'UPDATE_GROUP', payload: { id: 'g1', patch: { collapsed: true, name: '新分组' } } })
+    expect(state.groups[0]).toMatchObject({ name: '新分组', collapsed: true })
+    state = run(state, { type: 'DELETE_GROUP', payload: { id: 'g1' } })
+    expect(state.groups).toHaveLength(0)
+    expect(state.lists.find((list) => list.id === 'work')?.groupId).toBeNull()
+
+    state = run(state, {
+      type: 'UPDATE_LIST',
+      payload: { id: 'work', patch: { groupId: 'missing' } },
+    })
+    expect(state.lists.find((list) => list.id === 'work')?.groupId).toBeNull()
+  })
+
+  it('searches steps and tags and matches macOS view semantics', () => {
+    let state = createInitialState()
+    const listId = state.lists[0].id
+    state = run(state, {
+      type: 'ADD_TASK',
+      payload: { title: '写 #测试 报告', listId, addToMyDay: true, myDayDate: '2026-12-23' },
+    })
+    const report = state.tasks[0]
+    state = run(state, {
+      type: 'UPDATE_TASK',
+      payload: { id: report.id, patch: { dueDate: '2026-12-20', important: true } },
+    })
+    state = run(state, { type: 'ADD_STEP', payload: { taskId: report.id, title: '核对数据' } })
+    state = run(state, { type: 'ADD_TASK', payload: { title: '普通任务', listId } })
+    const normal = state.tasks[0]
+
+    expect(allTags(state)).toEqual(['测试'])
+    const byStep = buildTaskView(state, smartSelection('all'), '2026-12-23', '核对')
+    expect(byStep.tasks.map((task) => task.id)).toEqual([report.id])
+    const byTag = buildTaskView(state, smartSelection('all'), '2026-12-23', '', '测试')
+    expect(byTag.searched).toBe(true)
+    expect(byTag.tasks.map((task) => task.id)).toEqual([report.id])
+
+    // 过期且未加入今天的任务出现在「我的一天」建议中
+    const myDay = buildTaskView(state, smartSelection('myDay'), '2026-12-23', '')
+    expect(myDay.tasks.map((task) => task.title)).toEqual(['写 #测试 报告'])
+    expect(myDay.suggestions).toHaveLength(0)
+    const tomorrow = buildTaskView(state, smartSelection('myDay'), '2026-12-24', '')
+    expect(tomorrow.tasks).toHaveLength(0)
+    expect(tomorrow.suggestions.map((task) => task.id)).toContain(report.id)
+    expect(tomorrow.suggestions.map((task) => task.id)).not.toContain(normal.id)
+
+    const listView = buildTaskView(state, `list:${listId}`, '2026-12-23', '')
+    expect(listView.tasks.map((task) => task.id)).toEqual([normal.id, report.id])
+  })
+
+  it('moves batch tasks to the bottom of the target list and clears my day', () => {
+    let state = createInitialState()
+    const todo = state.lists[0].id
+    state = run(state, { type: 'ADD_LIST', payload: { id: 'target', name: '目标' } })
+    state = run(state, { type: 'ADD_TASK', payload: { title: '一', listId: todo, addToMyDay: true, myDayDate: '2026-12-23' } })
+    const first = state.tasks[0]
+    state = run(state, { type: 'ADD_TASK', payload: { title: '二', listId: todo, addToMyDay: true, myDayDate: '2026-12-23' } })
+    const second = state.tasks[0]
+    state = run(state, { type: 'MOVE_TASKS', payload: { ids: [second.id, first.id], listId: 'target' } })
+    const moved = state.tasks.filter((task) => task.listId === 'target')
+    expect(moved.map((task) => task.title)).toEqual(['二', '一'])
+    expect(moved.every((task) => task.myDayDate === null && task.myDayPosition === null)).toBe(true)
+    expect(moved[0].position).toBeLessThan(moved[1].position)
   })
 })

@@ -1,11 +1,19 @@
 import { dateKey, nextRecurringTask, smartSelection, splitIcon } from './logic'
 import {
+  DEFAULT_HIDDEN_SIDEBAR_ITEMS,
   DEFAULT_ICON,
   THEMES,
   THEME_ORDER,
   uid,
+  type Appearance,
   type AppState,
+  type Attachment,
+  type AttachmentKind,
+  type ListGroup,
+  type ListSortOrder,
   type Recurrence,
+  type RecurrenceType,
+  type SortDirection,
   type Step,
   type Task,
   type ThemeColor,
@@ -13,6 +21,9 @@ import {
 } from './types'
 
 export const STORAGE_KEY = 'todo-web-state-v1'
+const SORT_ORDERS: ListSortOrder[] = ['position', 'created', 'due', 'importance', 'alpha']
+const RECURRENCE_TYPES: RecurrenceType[] = ['none', 'daily', 'weekly', 'monthly', 'yearly']
+const APPEARANCES: Appearance[] = ['system', 'light', 'dark']
 
 export function createInitialState(): AppState {
   const now = new Date().toISOString()
@@ -21,10 +32,24 @@ export function createInitialState(): AppState {
     name: '任务',
     icon: DEFAULT_ICON,
     color: 'blue',
+    isDefault: true,
+    groupId: null,
+    sortOrder: 'position',
+    sortDirection: 'asc',
+    showCompleted: true,
     createdAt: now,
     updatedAt: now,
   }
-  return { version: 1, lists: [list], tasks: [], steps: [] }
+  return {
+    version: 1,
+    lists: [list],
+    groups: [],
+    tasks: [],
+    steps: [],
+    attachments: [],
+    hiddenSidebarItems: [...DEFAULT_HIDDEN_SIDEBAR_ITEMS],
+    appearance: 'system',
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,13 +58,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function normalizeRecurrence(raw: unknown): Recurrence {
   if (!isRecord(raw)) return { type: 'none', interval: 1 }
-  const allowed = ['none', 'daily', 'weekly', 'monthly', 'yearly']
-  const type = typeof raw.type === 'string' && allowed.includes(raw.type) ? raw.type : 'none'
+  const type =
+    typeof raw.type === 'string' && RECURRENCE_TYPES.includes(raw.type as RecurrenceType)
+      ? (raw.type as RecurrenceType)
+      : 'none'
   const interval =
     typeof raw.interval === 'number' && Number.isFinite(raw.interval)
       ? Math.max(1, Math.floor(raw.interval))
       : 1
-  return { type: type as Recurrence['type'], interval }
+  const daysOfWeek = Array.isArray(raw.daysOfWeek)
+    ? Array.from(
+        new Set(
+          raw.daysOfWeek.filter(
+            (day): day is number => typeof day === 'number' && day >= 1 && day <= 7,
+          ),
+        ),
+      ).sort((a, b) => a - b)
+    : []
+  const recurrence: Recurrence = { type, interval }
+  if (daysOfWeek.length > 0) recurrence.daysOfWeek = daysOfWeek
+  return recurrence
 }
 
 function normalizeColor(raw: unknown): ThemeColor {
@@ -48,28 +86,73 @@ function normalizeColor(raw: unknown): ThemeColor {
     : 'blue'
 }
 
+function normalizeSortOrder(raw: unknown): ListSortOrder {
+  return typeof raw === 'string' && SORT_ORDERS.includes(raw as ListSortOrder)
+    ? (raw as ListSortOrder)
+    : 'position'
+}
+
+function normalizeSortDirection(raw: unknown): SortDirection {
+  return raw === 'desc' ? 'desc' : 'asc'
+}
+
+function normalizeAppearance(raw: unknown): Appearance {
+  return typeof raw === 'string' && APPEARANCES.includes(raw as Appearance)
+    ? (raw as Appearance)
+    : 'system'
+}
+
+function normalizeAttachmentKind(raw: unknown): AttachmentKind {
+  return raw === 'image' || raw === 'link' ? raw : 'file'
+}
+
 export function normalizeState(raw: unknown): AppState {
   if (!isRecord(raw) || !Array.isArray(raw.lists)) return createInitialState()
   const now = new Date().toISOString()
-  const lists: TodoList[] = []
-  const listIds = new Set<string>()
-  const rawLists = raw.lists
-  for (const item of rawLists) {
+
+  const groups: ListGroup[] = []
+  const groupIds = new Set<string>()
+  const rawGroups = Array.isArray(raw.groups) ? raw.groups : []
+  for (const item of rawGroups) {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') continue
-    if (listIds.has(item.id)) continue
-    if (!item.name.trim()) continue
-    const list: TodoList = {
+    const name = item.name.trim()
+    if (!name || groupIds.has(item.id)) continue
+    groupIds.add(item.id)
+    groups.push({
       id: item.id,
-      name: item.name.trim(),
-      icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : DEFAULT_ICON,
-      color: normalizeColor(item.color),
+      name,
+      collapsed: item.collapsed === true,
       createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
       updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : now,
-    }
-    listIds.add(list.id)
-    lists.push(list)
+    })
+  }
+
+  const lists: TodoList[] = []
+  const listIds = new Set<string>()
+  for (const item of raw.lists) {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') continue
+    if (listIds.has(item.id)) continue
+    const name = item.name.trim()
+    if (!name) continue
+    listIds.add(item.id)
+    lists.push({
+      id: item.id,
+      name,
+      icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : DEFAULT_ICON,
+      color: normalizeColor(item.color),
+      isDefault: item.isDefault === true,
+      groupId:
+        typeof item.groupId === 'string' && groupIds.has(item.groupId) ? item.groupId : null,
+      sortOrder: normalizeSortOrder(item.sortOrder),
+      sortDirection: normalizeSortDirection(item.sortDirection),
+      showCompleted: item.showCompleted !== false,
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
+      updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : now,
+    })
   }
   if (lists.length === 0) return createInitialState()
+  const firstDefault = lists.find((list) => list.isDefault)?.id ?? lists[0].id
+  for (const list of lists) list.isDefault = list.id === firstDefault
 
   const tasks: Task[] = []
   const taskIds = new Set<string>()
@@ -77,29 +160,32 @@ export function normalizeState(raw: unknown): AppState {
   for (const item of rawTasks) {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.title !== 'string') continue
     if (typeof item.listId !== 'string' || !listIds.has(item.listId) || taskIds.has(item.id)) continue
-    const task: Task = {
+    taskIds.add(item.id)
+    tasks.push({
       id: item.id,
       listId: item.listId,
       title: item.title.trim() || '未命名任务',
       notes: typeof item.notes === 'string' ? item.notes : '',
-      completedAt: typeof item.completedAt === 'string' ? item.completedAt : null,
+      completedAt: typeof item.completedAt === 'string' && item.completedAt ? item.completedAt : null,
       dueDate: typeof item.dueDate === 'string' && item.dueDate ? item.dueDate : null,
       reminderAt: typeof item.reminderAt === 'string' && item.reminderAt ? item.reminderAt : null,
       important: item.important === true,
       recurrence: normalizeRecurrence(item.recurrence),
       myDayDate: typeof item.myDayDate === 'string' && item.myDayDate ? item.myDayDate : null,
+      myDayPosition:
+        typeof item.myDayPosition === 'number' && Number.isFinite(item.myDayPosition)
+          ? item.myDayPosition
+          : null,
       position:
         typeof item.position === 'number' && Number.isFinite(item.position) ? item.position : 0,
       createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
       updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : now,
-    }
-    taskIds.add(task.id)
-    tasks.push(task)
+    })
   }
 
   const steps: Step[] = []
-  const rawSteps = Array.isArray(raw.steps) ? raw.steps : []
   const stepIds = new Set<string>()
+  const rawSteps = Array.isArray(raw.steps) ? raw.steps : []
   for (const item of rawSteps) {
     if (
       !isRecord(item) ||
@@ -109,21 +195,64 @@ export function normalizeState(raw: unknown): AppState {
     ) {
       continue
     }
-    if (!taskIds.has(item.taskId) || stepIds.has(item.id) || !item.title.trim()) continue
-    const step: Step = {
+    const title = item.title.trim()
+    if (!title || !taskIds.has(item.taskId) || stepIds.has(item.id)) continue
+    stepIds.add(item.id)
+    steps.push({
       id: item.id,
       taskId: item.taskId,
-      title: item.title.trim(),
+      title,
       completed: item.completed === true,
       position:
         typeof item.position === 'number' && Number.isFinite(item.position) ? item.position : 0,
       createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
-    }
-    stepIds.add(step.id)
-    steps.push(step)
+    })
   }
 
-  return { version: 1, lists, tasks, steps }
+  const attachments: Attachment[] = []
+  const attachmentIds = new Set<string>()
+  const rawAttachments = Array.isArray(raw.attachments) ? raw.attachments : []
+  for (const item of rawAttachments) {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'string' ||
+      typeof item.taskId !== 'string' ||
+      !taskIds.has(item.taskId) ||
+      attachmentIds.has(item.id)
+    ) {
+      continue
+    }
+    attachmentIds.add(item.id)
+    attachments.push({
+      id: item.id,
+      taskId: item.taskId,
+      kind: normalizeAttachmentKind(item.kind),
+      displayName:
+        typeof item.displayName === 'string' && item.displayName.trim()
+          ? item.displayName.trim()
+          : '附件',
+      storedPath: typeof item.storedPath === 'string' ? item.storedPath : '',
+      webLink: typeof item.webLink === 'string' && item.webLink ? item.webLink : null,
+      mime: typeof item.mime === 'string' && item.mime ? item.mime : null,
+      size: typeof item.size === 'number' && Number.isFinite(item.size) ? item.size : null,
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
+    })
+  }
+
+  const hiddenRaw = Array.isArray(raw.hiddenSidebarItems)
+    ? raw.hiddenSidebarItems.filter((token): token is string => typeof token === 'string')
+    : [...DEFAULT_HIDDEN_SIDEBAR_ITEMS]
+
+  return {
+    version: 1,
+    lists,
+    groups,
+    tasks,
+    steps,
+    attachments,
+    hiddenSidebarItems: Array.from(new Set(hiddenRaw)),
+    appearance: normalizeAppearance(raw.appearance),
+  }
 }
 
 export function loadState(): AppState {
@@ -168,25 +297,121 @@ export type TodoAction =
       }
     }
   | { type: 'DELETE_TASK'; payload: { id: string } }
-  | { type: 'RESTORE_TASK'; payload: { task: Task; steps: Step[] } }
+  | { type: 'DELETE_TASKS'; payload: { ids: string[] } }
+  | {
+      type: 'RESTORE_TASK'
+      payload: { task: Task; steps: Step[]; attachments?: Attachment[] }
+    }
+  | {
+      type: 'RESTORE_TASKS'
+      payload: { tasks: Task[]; steps: Step[]; attachments?: Attachment[] }
+    }
   | { type: 'TOGGLE_COMPLETE'; payload: { id: string; today?: string; now?: string } }
   | { type: 'TOGGLE_MY_DAY'; payload: { id: string; date: string } }
   | { type: 'MOVE_TASK'; payload: { id: string; listId: string } }
+  | { type: 'MOVE_TASKS'; payload: { ids: string[]; listId: string } }
+  | {
+      type: 'REORDER_TASKS'
+      payload: { ids: string[]; direction?: SortDirection }
+    }
   | { type: 'ADD_STEP'; payload: { taskId: string; title: string } }
   | { type: 'TOGGLE_STEP'; payload: { id: string } }
   | { type: 'UPDATE_STEP'; payload: { id: string; title: string } }
   | { type: 'DELETE_STEP'; payload: { id: string } }
-  | { type: 'ADD_LIST'; payload: { id?: string; name: string; icon: string; color: ThemeColor } }
+  | {
+      type: 'ADD_ATTACHMENT'
+      payload: {
+        id?: string
+        taskId: string
+        kind: AttachmentKind
+        displayName: string
+        storedPath: string
+        webLink?: string | null
+        mime?: string | null
+        size?: number | null
+      }
+    }
+  | { type: 'REMOVE_ATTACHMENT'; payload: { id: string } }
+  | {
+      type: 'ADD_LIST'
+      payload: {
+        id?: string
+        name: string
+        icon?: string
+        color?: ThemeColor
+        isDefault?: boolean
+        groupId?: string | null
+      }
+    }
   | {
       type: 'UPDATE_LIST'
-      payload: { id: string; patch: Partial<Pick<TodoList, 'name' | 'icon' | 'color'>> }
+      payload: {
+        id: string
+        patch: Partial<
+          Pick<
+            TodoList,
+            | 'name'
+            | 'icon'
+            | 'color'
+            | 'isDefault'
+            | 'groupId'
+            | 'sortOrder'
+            | 'sortDirection'
+            | 'showCompleted'
+          >
+        >
+      }
     }
-  | { type: 'DELETE_LIST'; payload: { id: string } }
+  | { type: 'DELETE_LIST'; payload: { id: string; deleteTasks?: boolean } }
+  | { type: 'MOVE_LISTS'; payload: { orderedIds: string[] } }
+  | { type: 'ADD_GROUP'; payload: { id?: string; name: string } }
+  | {
+      type: 'UPDATE_GROUP'
+      payload: { id: string; patch: Partial<Pick<ListGroup, 'name' | 'collapsed'>> }
+    }
+  | { type: 'DELETE_GROUP'; payload: { id: string } }
+  | { type: 'SET_APPEARANCE'; payload: { appearance: Appearance } }
+  | { type: 'SET_SIDEBAR_VISIBLE'; payload: { token: string; visible: boolean } }
   | { type: 'IMPORT_STATE'; payload: AppState }
 
 function nextTopPosition(tasks: Task[], listId: string): number {
-  const positions = tasks.filter((task) => task.listId === listId).map((task) => task.position)
+  const positions = tasks
+    .filter((task) => task.listId === listId && !task.completedAt)
+    .map((task) => task.position)
   return (positions.length ? Math.min(...positions) : 0) - 1
+}
+
+function nextBottomPosition(tasks: Task[], listId: string): number {
+  const positions = tasks
+    .filter((task) => task.listId === listId && !task.completedAt)
+    .map((task) => task.position)
+  return positions.length ? Math.max(...positions) + 1 : 0
+}
+
+function nextMyDayPosition(tasks: Task[], date: string): number {
+  let max = -1
+  for (const task of tasks) {
+    if (task.myDayDate === date && task.myDayPosition != null && task.myDayPosition > max) {
+      max = task.myDayPosition
+    }
+  }
+  return max + 1
+}
+
+function makeDefaultList(now: string): TodoList {
+  return {
+    id: uid(),
+    name: '任务',
+    icon: DEFAULT_ICON,
+    color: 'blue',
+    isDefault: true,
+    groupId: null,
+    sortOrder: 'position',
+    sortDirection: 'asc',
+    showCompleted: true,
+    createdAt: now,
+    updatedAt: now,
+  }
 }
 
 export function todoReducer(state: AppState, action: TodoAction): AppState {
@@ -197,6 +422,9 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
       const list = state.lists.find((item) => item.id === action.payload.listId)
       if (!list) return state
       const now = new Date().toISOString()
+      const myDayDate = action.payload.addToMyDay
+        ? (action.payload.myDayDate ?? dateKey())
+        : null
       const task: Task = {
         id: uid(),
         listId: list.id,
@@ -206,10 +434,9 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
         dueDate: null,
         reminderAt: null,
         important: false,
-        recurrence: { type: 'none', interval: 1 },
-        myDayDate: action.payload.addToMyDay
-          ? (action.payload.myDayDate ?? dateKey())
-          : null,
+        recurrence: { type: 'none', interval: 1, daysOfWeek: [] },
+        myDayDate,
+        myDayPosition: myDayDate ? nextMyDayPosition(state.tasks, myDayDate) : null,
         position: nextTopPosition(state.tasks, list.id),
         createdAt: now,
         updatedAt: now,
@@ -218,19 +445,25 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
     }
 
     case 'UPDATE_TASK': {
-      const exists = state.tasks.some((task) => task.id === action.payload.id)
-      if (!exists) return state
+      const existing = state.tasks.find((task) => task.id === action.payload.id)
+      if (!existing) return state
       const now = new Date().toISOString()
+      const patch = { ...action.payload.patch }
+      if (patch.title !== undefined) patch.title = patch.title.trim() || existing.title
+      if (patch.dueDate === '') patch.dueDate = null
+      if (patch.reminderAt === '') patch.reminderAt = null
+      if (patch.recurrence !== undefined) {
+        patch.recurrence = {
+          type: patch.recurrence.type,
+          interval: Math.max(1, Math.floor(patch.recurrence.interval) || 1),
+          daysOfWeek: patch.recurrence.daysOfWeek ?? existing.recurrence.daysOfWeek ?? [],
+        }
+      }
       return {
         ...state,
-        tasks: state.tasks.map((task) => {
-          if (task.id !== action.payload.id) return task
-          const patch = { ...action.payload.patch }
-          if (patch.title !== undefined) {
-            patch.title = patch.title.trim() || task.title
-          }
-          return { ...task, ...patch, updatedAt: now }
-        }),
+        tasks: state.tasks.map((task) =>
+          task.id === existing.id ? { ...task, ...patch, updatedAt: now } : task,
+        ),
       }
     }
 
@@ -241,22 +474,38 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
         ...state,
         tasks: state.tasks.filter((task) => task.id !== action.payload.id),
         steps: state.steps.filter((step) => step.taskId !== action.payload.id),
+        attachments: state.attachments.filter(
+          (attachment) => attachment.taskId !== action.payload.id,
+        ),
       }
     }
 
-    case 'RESTORE_TASK': {
-      const { task, steps } = action.payload
-      if (state.tasks.some((item) => item.id === task.id)) return state
-      if (!state.lists.some((list) => list.id === task.listId)) return state
+    case 'DELETE_TASKS': {
+      const ids = new Set(action.payload.ids)
+      if (ids.size === 0) return state
       return {
         ...state,
-        tasks: [task, ...state.tasks],
-        steps: [
-          ...state.steps.filter((step) => step.taskId !== task.id),
-          ...steps.filter((step) => step.taskId === task.id),
-        ],
+        tasks: state.tasks.filter((task) => !ids.has(task.id)),
+        steps: state.steps.filter((step) => !ids.has(step.taskId)),
+        attachments: state.attachments.filter((attachment) => !ids.has(attachment.taskId)),
       }
     }
+
+    case 'RESTORE_TASK':
+      return restoreTasks(
+        state,
+        [action.payload.task],
+        action.payload.steps,
+        action.payload.attachments ?? [],
+      )
+
+    case 'RESTORE_TASKS':
+      return restoreTasks(
+        state,
+        action.payload.tasks,
+        action.payload.steps,
+        action.payload.attachments ?? [],
+      )
 
     case 'TOGGLE_COMPLETE': {
       const existing = state.tasks.find((task) => task.id === action.payload.id)
@@ -267,9 +516,7 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
         return {
           ...state,
           tasks: state.tasks.map((task) =>
-            task.id === existing.id
-              ? { ...task, completedAt: null, updatedAt: now }
-              : task,
+            task.id === existing.id ? { ...task, completedAt: null, updatedAt: now } : task,
           ),
         }
       }
@@ -281,6 +528,10 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
           tasks: state.tasks.map((task) => (task.id === existing.id ? completedTask : task)),
         }
       }
+      const remainingOpen = state.tasks.filter(
+        (task) => task.id !== existing.id && !task.completedAt,
+      )
+      nextTask.position = nextBottomPosition(remainingOpen, existing.listId)
       const clonedSteps = state.steps
         .filter((step) => step.taskId === existing.id)
         .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt))
@@ -292,7 +543,14 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
           position: index,
           createdAt: now,
         }))
-      nextTask.position = nextTopPosition(state.tasks, existing.listId)
+      const clonedAttachments = state.attachments
+        .filter((attachment) => attachment.taskId === existing.id)
+        .map((attachment) => ({
+          ...attachment,
+          id: uid(),
+          taskId: nextTask.id,
+          createdAt: now,
+        }))
       return {
         ...state,
         tasks: [
@@ -300,20 +558,27 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
           ...state.tasks.map((task) => (task.id === existing.id ? completedTask : task)),
         ],
         steps: [...state.steps, ...clonedSteps],
+        attachments: [...state.attachments, ...clonedAttachments],
       }
     }
 
     case 'TOGGLE_MY_DAY': {
       const existing = state.tasks.find((task) => task.id === action.payload.id)
       if (!existing) return state
-      const nextDate = existing.myDayDate === action.payload.date ? null : action.payload.date
+      const sameDay = existing.myDayDate === action.payload.date
       return {
         ...state,
-        tasks: state.tasks.map((task) =>
-          task.id === existing.id
-            ? { ...task, myDayDate: nextDate, updatedAt: new Date().toISOString() }
-            : task,
-        ),
+        tasks: state.tasks.map((task) => {
+          if (task.id !== existing.id) return task
+          return sameDay
+            ? { ...task, myDayDate: null, myDayPosition: null, updatedAt: new Date().toISOString() }
+            : {
+                ...task,
+                myDayDate: action.payload.date,
+                myDayPosition: nextMyDayPosition(state.tasks, action.payload.date),
+                updatedAt: new Date().toISOString(),
+              }
+        }),
       }
     }
 
@@ -322,6 +587,7 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
       if (!existing || !state.lists.some((list) => list.id === action.payload.listId)) return state
       if (existing.listId === action.payload.listId) return state
       const now = new Date().toISOString()
+      const others = state.tasks.filter((task) => task.id !== existing.id)
       return {
         ...state,
         tasks: state.tasks.map((task) =>
@@ -329,11 +595,63 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
             ? {
                 ...task,
                 listId: action.payload.listId,
-                position: nextTopPosition(state.tasks, action.payload.listId),
+                position: nextBottomPosition(others, action.payload.listId),
+                myDayDate: null,
+                myDayPosition: null,
                 updatedAt: now,
               }
             : task,
         ),
+      }
+    }
+
+    case 'MOVE_TASKS': {
+      const targetExists = state.lists.some((list) => list.id === action.payload.listId)
+      if (!targetExists || action.payload.ids.length === 0) return state
+      const now = new Date().toISOString()
+      const idSet = new Set(action.payload.ids)
+      let nextPos = nextBottomPosition(
+        state.tasks.filter((task) => !idSet.has(task.id)),
+        action.payload.listId,
+      )
+      const positions = new Map<string, number>()
+      for (const id of action.payload.ids) {
+        if (state.tasks.some((task) => task.id === id)) {
+          positions.set(id, nextPos)
+          nextPos += 1
+        }
+      }
+      return {
+        ...state,
+        tasks: state.tasks.map((task) => {
+          const position = positions.get(task.id)
+          if (position === undefined) return task
+          return {
+            ...task,
+            listId: action.payload.listId,
+            position,
+            myDayDate: null,
+            myDayPosition: null,
+            updatedAt: now,
+          }
+        }),
+      }
+    }
+
+    case 'REORDER_TASKS': {
+      const now = new Date().toISOString()
+      const ordered =
+        action.payload.direction === 'desc'
+          ? [...action.payload.ids].reverse()
+          : [...action.payload.ids]
+      const rank = new Map(ordered.map((id, index) => [id, index]))
+      return {
+        ...state,
+        tasks: state.tasks.map((task) => {
+          const position = rank.get(task.id)
+          if (position === undefined) return task
+          return { ...task, position, updatedAt: now }
+        }),
       }
     }
 
@@ -381,53 +699,250 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
       }
     }
 
+    case 'ADD_ATTACHMENT': {
+      if (!state.tasks.some((task) => task.id === action.payload.taskId)) return state
+      const attachment: Attachment = {
+        id: action.payload.id ?? uid(),
+        taskId: action.payload.taskId,
+        kind: action.payload.kind,
+        displayName: action.payload.displayName.trim() || '附件',
+        storedPath: action.payload.storedPath,
+        webLink: action.payload.webLink ?? null,
+        mime: action.payload.mime ?? null,
+        size: action.payload.size ?? null,
+        createdAt: new Date().toISOString(),
+      }
+      return { ...state, attachments: [...state.attachments, attachment] }
+    }
+
+    case 'REMOVE_ATTACHMENT': {
+      return {
+        ...state,
+        attachments: state.attachments.filter(
+          (attachment) => attachment.id !== action.payload.id,
+        ),
+      }
+    }
+
     case 'ADD_LIST': {
-      const trimmed = action.payload.name.trim()
-      if (!trimmed) return state
+      const rawName = action.payload.name.trim()
+      if (!rawName) return state
+      const parsed = splitIcon(rawName)
+      const name = parsed.name || rawName
       const now = new Date().toISOString()
+      const shouldDefault = state.lists.length === 0 || action.payload.isDefault === true
       const list: TodoList = {
         id: action.payload.id ?? uid(),
-        name: trimmed,
-        icon: action.payload.icon.trim() || DEFAULT_ICON,
-        color: action.payload.color,
+        name,
+        icon: parsed.icon || action.payload.icon?.trim() || DEFAULT_ICON,
+        color: normalizeColor(action.payload.color ?? 'blue'),
+        isDefault: shouldDefault,
+        groupId:
+          typeof action.payload.groupId === 'string' &&
+          state.groups.some((group) => group.id === action.payload.groupId)
+            ? action.payload.groupId
+            : null,
+        sortOrder: 'position',
+        sortDirection: 'asc',
+        showCompleted: true,
         createdAt: now,
         updatedAt: now,
       }
-      return { ...state, lists: [...state.lists, list] }
+      const lists = shouldDefault
+        ? [...state.lists.map((item) => ({ ...item, isDefault: false })), list]
+        : [...state.lists, list]
+      return { ...state, lists }
     }
 
     case 'UPDATE_LIST': {
-      const exists = state.lists.some((list) => list.id === action.payload.id)
-      if (!exists) return state
+      const existing = state.lists.find((list) => list.id === action.payload.id)
+      if (!existing) return state
       const now = new Date().toISOString()
-      return {
-        ...state,
-        lists: state.lists.map((list) => {
-          if (list.id !== action.payload.id) return list
-          const patch = { ...action.payload.patch }
-          if (patch.name !== undefined) {
-            patch.name = patch.name.trim() || list.name
-          }
-          if (patch.icon !== undefined) {
-            patch.icon = patch.icon.trim() || list.icon
-          }
-          return { ...list, ...patch, updatedAt: now }
-        }),
+      const patch = { ...action.payload.patch }
+      if (patch.name !== undefined) {
+        const raw = patch.name.trim()
+        if (raw) {
+          const parsed = splitIcon(raw)
+          patch.name = parsed.name || raw
+          if (parsed.icon) patch.icon = parsed.icon
+        } else {
+          delete patch.name
+        }
       }
+      if (patch.icon !== undefined) {
+        const icon = patch.icon.trim()
+        if (icon) patch.icon = icon
+        else delete patch.icon
+      }
+      if (patch.color !== undefined && !THEME_ORDER.includes(patch.color)) delete patch.color
+      if (patch.sortOrder !== undefined && !SORT_ORDERS.includes(patch.sortOrder)) {
+        delete patch.sortOrder
+      }
+      if (patch.sortDirection !== undefined) {
+        patch.sortDirection = patch.sortDirection === 'desc' ? 'desc' : 'asc'
+      }
+      if (patch.groupId !== undefined) {
+        if (
+          patch.groupId !== null &&
+          !state.groups.some((group) => group.id === patch.groupId)
+        ) {
+          patch.groupId = null
+        }
+      }
+      let lists = state.lists.map((list) => {
+        if (list.id !== existing.id) return list
+        return { ...list, ...patch, isDefault: existing.isDefault || patch.isDefault === true, updatedAt: now }
+      })
+      if (patch.isDefault === true) {
+        lists = lists.map((list) => ({ ...list, isDefault: list.id === existing.id }))
+      }
+      return { ...state, lists }
     }
 
     case 'DELETE_LIST': {
-      if (state.lists.length <= 1) return state
-      if (!state.lists.some((list) => list.id === action.payload.id)) return state
-      const removedTaskIds = new Set(
-        state.tasks.filter((task) => task.listId === action.payload.id).map((task) => task.id),
+      const list = state.lists.find((item) => item.id === action.payload.id)
+      if (!list) return state
+      const deleteTasks = action.payload.deleteTasks !== false
+      const now = new Date().toISOString()
+      let lists = state.lists.filter((item) => item.id !== action.payload.id)
+      const inList = state.tasks.filter((task) => task.listId === list.id)
+      const removedTaskIds = new Set<string>()
+      const movedTasks: Task[] = []
+
+      if (deleteTasks) {
+        for (const task of inList) removedTaskIds.add(task.id)
+      } else {
+        for (const task of inList) {
+          if (task.completedAt) removedTaskIds.add(task.id)
+          else movedTasks.push(task)
+        }
+        if (movedTasks.length > 0) {
+          let fallback = lists.find((item) => item.isDefault) ?? lists[0]
+          if (!fallback) {
+            fallback = makeDefaultList(now)
+            lists = [fallback]
+          }
+          let tasksWithoutDeleted = state.tasks.filter((task) => !removedTaskIds.has(task.id))
+          let nextPos = nextBottomPosition(
+            tasksWithoutDeleted.filter((task) => task.listId === fallback.id),
+            fallback.id,
+          )
+          const movedById = new Map<string, Task>()
+          for (const task of movedTasks) {
+            movedById.set(task.id, {
+              ...task,
+              listId: fallback.id,
+              position: nextPos,
+              updatedAt: now,
+            })
+            nextPos += 1
+          }
+          for (const id of removedTaskIds) movedById.delete(id)
+          state = {
+            ...state,
+            tasks: tasksWithoutDeleted.map((task) => movedById.get(task.id) ?? task),
+          }
+        }
+      }
+
+      let tasks = state.tasks.filter((task) => !removedTaskIds.has(task.id))
+      let steps = state.steps.filter((step) => !removedTaskIds.has(step.taskId))
+      let attachments = state.attachments.filter(
+        (attachment) => !removedTaskIds.has(attachment.taskId),
       )
+      for (const moved of movedTasks) {
+        const updated = state.tasks.find((task) => task.id === moved.id)
+        if (updated) tasks = tasks.map((task) => (task.id === moved.id ? updated : task))
+      }
+
+      if (lists.length === 0) {
+        const created = makeDefaultList(now)
+        lists = [created]
+      } else {
+        const defaultId = list.isDefault
+          ? lists[0].id
+          : (lists.find((item) => item.isDefault)?.id ?? lists[0].id)
+        lists = lists.map((item) => ({ ...item, isDefault: item.id === defaultId }))
+      }
+      return { ...state, lists, tasks, steps, attachments }
+    }
+
+    case 'MOVE_LISTS': {
+      const hidden = state.hiddenSidebarItems
+      const isVisibleUserList = (list: TodoList) =>
+        !list.isDefault && !hidden.includes(`list:${list.id}`)
+      const defaults = state.lists.filter((list) => list.isDefault)
+      const visibleUsers = state.lists.filter(isVisibleUserList)
+      const hiddenUsers = state.lists.filter(
+        (list) => !list.isDefault && hidden.includes(`list:${list.id}`),
+      )
+      const visibleById = new Map(visibleUsers.map((list) => [list.id, list]))
+      const ordered: TodoList[] = []
+      for (const id of action.payload.orderedIds) {
+        const list = visibleById.get(id)
+        if (list && !ordered.includes(list)) ordered.push(list)
+      }
+      for (const list of visibleUsers) {
+        if (!ordered.includes(list)) ordered.push(list)
+      }
+      return { ...state, lists: [...defaults, ...ordered, ...hiddenUsers] }
+    }
+
+    case 'ADD_GROUP': {
+      const name = action.payload.name.trim()
+      if (!name) return state
+      const now = new Date().toISOString()
+      const group: ListGroup = {
+        id: action.payload.id ?? uid(),
+        name,
+        collapsed: false,
+        createdAt: now,
+        updatedAt: now,
+      }
+      return { ...state, groups: [...state.groups, group] }
+    }
+
+    case 'UPDATE_GROUP': {
+      const existing = state.groups.find((group) => group.id === action.payload.id)
+      if (!existing) return state
+      const now = new Date().toISOString()
+      const patch = { ...action.payload.patch }
+      if (patch.name !== undefined) {
+        const name = patch.name.trim()
+        if (name) patch.name = name
+        else delete patch.name
+      }
       return {
         ...state,
-        lists: state.lists.filter((list) => list.id !== action.payload.id),
-        tasks: state.tasks.filter((task) => task.listId !== action.payload.id),
-        steps: state.steps.filter((step) => !removedTaskIds.has(step.taskId)),
+        groups: state.groups.map((group) =>
+          group.id === existing.id ? { ...group, ...patch, updatedAt: now } : group,
+        ),
       }
+    }
+
+    case 'DELETE_GROUP': {
+      if (!state.groups.some((group) => group.id === action.payload.id)) return state
+      const now = new Date().toISOString()
+      return {
+        ...state,
+        groups: state.groups.filter((group) => group.id !== action.payload.id),
+        lists: state.lists.map((list) =>
+          list.groupId === action.payload.id
+            ? { ...list, groupId: null, updatedAt: now }
+            : list,
+        ),
+      }
+    }
+
+    case 'SET_APPEARANCE': {
+      return { ...state, appearance: normalizeAppearance(action.payload.appearance) }
+    }
+
+    case 'SET_SIDEBAR_VISIBLE': {
+      const hidden = new Set(state.hiddenSidebarItems)
+      if (action.payload.visible) hidden.delete(action.payload.token)
+      else hidden.add(action.payload.token)
+      return { ...state, hiddenSidebarItems: Array.from(hidden).sort() }
     }
 
     case 'IMPORT_STATE':
@@ -435,6 +950,33 @@ export function todoReducer(state: AppState, action: TodoAction): AppState {
 
     default:
       return state
+  }
+}
+
+function restoreTasks(
+  state: AppState,
+  tasks: Task[],
+  steps: Step[],
+  attachments: Attachment[],
+): AppState {
+  const restored = tasks.filter(
+    (task) =>
+      !state.tasks.some((item) => item.id === task.id) &&
+      state.lists.some((list) => list.id === task.listId),
+  )
+  if (restored.length === 0) return state
+  const restoredIds = new Set(restored.map((task) => task.id))
+  return {
+    ...state,
+    tasks: [...restored, ...state.tasks],
+    steps: [
+      ...state.steps.filter((step) => !restoredIds.has(step.taskId)),
+      ...steps.filter((step) => restoredIds.has(step.taskId)),
+    ],
+    attachments: [
+      ...state.attachments.filter((attachment) => !restoredIds.has(attachment.taskId)),
+      ...attachments.filter((attachment) => restoredIds.has(attachment.taskId)),
+    ],
   }
 }
 
@@ -454,5 +996,4 @@ export function themeForColor(color: ThemeColor) {
   return THEMES[color] ?? THEMES.blue
 }
 
-// 保留给默认列表的智能计数调用方，避免遗漏新的选择键
 export const DEFAULT_SMART_SELECTION = smartSelection('myDay')
