@@ -1,8 +1,10 @@
 import { DurableObject } from 'cloudflare:workers'
 import {
   LIMITS,
+  parseClientMessage,
   parseOps,
   parseStampMs,
+  spaceIdForKey,
   type AckedOp,
   type StoredOp,
   type SyncOp,
@@ -14,6 +16,7 @@ export interface Env {
 
 const SPACE_PATH_RE = /^\/v1\/spaces\/([0-9a-f]{32})\/(sync|ws)$/
 const CLOCK_SKEW_LIMIT_MS = 10 * 60 * 1000
+const HISTORY_PAGE = 200
 
 interface OpRow extends Record<string, SqlStorageValue> {
   seq: number
@@ -22,6 +25,12 @@ interface OpRow extends Record<string, SqlStorageValue> {
   entity_id: string
   stamp: string
   payload: string
+}
+
+interface SocketAttachment {
+  authed: boolean
+  spaceId: string
+  deviceId: string
 }
 
 function json(body: unknown, status = 200): Response {
@@ -61,6 +70,7 @@ export class SyncDO extends DurableObject<Env> {
     const url = new URL(req.url)
     const match = url.pathname.match(SPACE_PATH_RE)
     if (!match) return json({ error: 'not_found' }, 404)
+    const spaceId = match[1]
     const action = match[2]
 
     if (action === 'sync') {
@@ -68,8 +78,10 @@ export class SyncDO extends DurableObject<Env> {
       if (req.method === 'POST') return this.handlePush(req)
       return json({ error: 'method_not_allowed' }, 405)
     }
-    return json({ error: 'not_implemented' }, 501)
+    return this.handleWebSocket(req, spaceId)
   }
+
+  // MARK: HTTP
 
   private handlePull(url: URL): Response {
     const since = parseNonNegativeInt(url.searchParams.get('since'), 0)
@@ -117,7 +129,10 @@ export class SyncDO extends DurableObject<Env> {
     const ops = parseOps(rawOps, LIMITS.httpPushOps)
     if (!ops) return json({ error: 'invalid_ops' }, 400)
     if (this.hasClockSkew(ops)) return json({ error: 'clock_skew' }, 400)
-    return json({ acked: this.insertOps(ops) })
+    const acked = this.insertOps(ops)
+    const stored: StoredOp[] = ops.map((op, i) => ({ seq: acked[i].seq as number, ...op }))
+    this.broadcastOps(null, stored)
+    return json({ acked })
   }
 
   private hasClockSkew(ops: SyncOp[]): boolean {
@@ -162,8 +177,176 @@ export class SyncDO extends DurableObject<Env> {
     return acked
   }
 
+  private acceptPush(ops: SyncOp[]): { acked: AckedOp[]; stored: StoredOp[] } {
+    const limit = Date.now() + CLOCK_SKEW_LIMIT_MS
+    const acked: AckedOp[] = []
+    const stored: StoredOp[] = []
+    for (const op of ops) {
+      const ms = parseStampMs(op.stamp)
+      if (ms === null || ms > limit) {
+        acked.push({ opId: op.opId, seq: null, error: 'clock_skew' })
+        continue
+      }
+      const [ack] = this.insertOps([op])
+      acked.push(ack)
+      stored.push({ seq: ack.seq as number, ...op })
+    }
+    return { acked, stored }
+  }
+
   headSeq(): number {
-    return this.sql.exec<{ head: number }>('SELECT COALESCE(MAX(seq), 0) AS head FROM ops').one().head
+    const row = this.sql
+      .exec<Record<string, SqlStorageValue>>('SELECT COALESCE(MAX(seq), 0) AS head FROM ops')
+      .one()
+    return Number(row.head ?? 0)
+  }
+
+  // MARK: WebSocket (Hibernation API)
+
+  private handleWebSocket(req: Request, spaceId: string): Response {
+    if ((req.headers.get('Upgrade') ?? '').toLowerCase() !== 'websocket') {
+      return json({ error: 'upgrade_required' }, 426)
+    }
+    const pair = new WebSocketPair()
+    const client = pair[0]
+    const server = pair[1]
+    // Hibernation API: the runtime keeps the socket attached across hibernation.
+    this.ctx.acceptWebSocket(server)
+    server.serializeAttachment({ authed: false, spaceId, deviceId: '' } satisfies SocketAttachment)
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const text = typeof message === 'string' ? message : new TextDecoder().decode(message)
+    if (new TextEncoder().encode(text).byteLength > LIMITS.wsMessageBytes) {
+      this.closeSocket(ws, 1009, 'message_too_big')
+      return
+    }
+
+    const attachment = this.attachmentOf(ws)
+    if (!attachment) {
+      this.closeSocket(ws, 4401, 'unauthorized')
+      return
+    }
+
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch {
+      if (!attachment.authed) this.closeSocket(ws, 4401, 'unauthorized')
+      else ws.send(JSON.stringify({ t: 'error', error: 'invalid_json' }))
+      return
+    }
+
+    if (!attachment.authed) {
+      await this.handleHello(ws, raw, attachment)
+      return
+    }
+
+    if (
+      typeof raw === 'object' &&
+      raw !== null &&
+      (raw as { t?: unknown }).t === 'push' &&
+      Array.isArray((raw as { ops?: unknown }).ops) &&
+      ((raw as { ops: unknown[] }).ops.length > LIMITS.wsPushOps)
+    ) {
+      ws.send(JSON.stringify({ t: 'error', error: 'too_many_ops' }))
+      return
+    }
+
+    const msg = parseClientMessage(text)
+    if (!msg || msg.t !== 'push') {
+      ws.send(JSON.stringify({ t: 'error', error: 'invalid_message' }))
+      return
+    }
+
+    const { acked, stored } = this.acceptPush(msg.ops)
+    ws.send(JSON.stringify({ t: 'ack', acked }))
+    this.broadcastOps(ws, stored)
+  }
+
+  private async handleHello(
+    ws: WebSocket,
+    raw: unknown,
+    attachment: SocketAttachment,
+  ): Promise<void> {
+    const text = JSON.stringify(raw)
+    const msg = parseClientMessage(text)
+    if (!msg || msg.t !== 'hello') {
+      this.closeSocket(ws, 4401, 'unauthorized')
+      return
+    }
+    const derived = await spaceIdForKey(msg.key)
+    if (derived !== attachment.spaceId) {
+      this.closeSocket(ws, 4401, 'unauthorized')
+      return
+    }
+    ws.serializeAttachment({
+      authed: true,
+      spaceId: attachment.spaceId,
+      deviceId: msg.deviceId,
+    } satisfies SocketAttachment)
+    ws.send(JSON.stringify({ t: 'welcome', head: this.headSeq() }))
+    await this.streamSince(ws, msg.since)
+  }
+
+  private async streamSince(ws: WebSocket, since: number): Promise<void> {
+    let cursor = since
+    for (;;) {
+      const rows = this.sql
+        .exec<OpRow>(
+          'SELECT seq, op_id, entity, entity_id, stamp, payload FROM ops WHERE seq > ? ORDER BY seq ASC LIMIT ?',
+          cursor,
+          HISTORY_PAGE,
+        )
+        .toArray()
+      if (rows.length === 0) break
+      const ops = rows.map(shapeStoredOp)
+      ws.send(JSON.stringify({ t: 'ops', ops }))
+      cursor = ops[ops.length - 1].seq
+      if (rows.length < HISTORY_PAGE) break
+    }
+  }
+
+  private broadcastOps(exclude: WebSocket | null, ops: StoredOp[]): void {
+    if (ops.length === 0) return
+    const payload = JSON.stringify({ t: 'ops', ops })
+    for (const socket of this.ctx.getWebSockets()) {
+      if (socket === exclude) continue
+      const attachment = this.attachmentOf(socket)
+      if (!attachment || !attachment.authed) continue
+      try {
+        socket.send(payload)
+      } catch {
+        // Socket closed between enumeration and send; the client will reconnect.
+      }
+    }
+  }
+
+  private attachmentOf(ws: WebSocket): SocketAttachment | null {
+    const raw = ws.deserializeAttachment() as Partial<SocketAttachment> | null
+    if (!raw || typeof raw.spaceId !== 'string') return null
+    return {
+      authed: raw.authed === true,
+      spaceId: raw.spaceId,
+      deviceId: typeof raw.deviceId === 'string' ? raw.deviceId : '',
+    }
+  }
+
+  private closeSocket(ws: WebSocket, code: number, reason: string): void {
+    try {
+      ws.close(code, reason)
+    } catch {
+      // Already closed.
+    }
+  }
+
+  webSocketClose(_ws: WebSocket, _code: number, _reason: string, _wasClean: boolean): void {
+    // Nothing to clean up: all sync state lives in the ops table.
+  }
+
+  webSocketError(_ws: WebSocket, _error: unknown): void {
+    // Socket errors are followed by webSocketClose; client reconnects.
   }
 }
 
