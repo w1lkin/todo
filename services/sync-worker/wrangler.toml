@@ -1,0 +1,10 @@
+name = "todo-sync"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[durable_objects]
+bindings = [{ name = "SYNC_DO", class_name = "SyncDO" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SyncDO"]

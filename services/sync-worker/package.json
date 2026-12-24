@@ -1,0 +1,19 @@
+{
+  "name": "todo-sync-worker",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "~5.20261217.1",
+    "typescript": "~5.9.3",
+    "vitest": "~4.1.0",
+    "wrangler": "^4.177.0"
+  }
+}
