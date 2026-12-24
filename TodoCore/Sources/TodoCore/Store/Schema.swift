@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Schema {
-    public static let version: Int32 = 3
+    public static let version: Int32 = 4
 
     public static func migrate(_ db: SQLiteDB) throws {
         let current = try db.userVersion()
@@ -18,10 +18,68 @@ public enum Schema {
                     for sql in v3Statements { try db.execute(sql) }
                     try splitLegacyListNames(db)
                 }
+                if current < 4 {
+                    for sql in v4Statements { try db.execute(sql) }
+                }
                 try db.setUserVersion(version)
             }
         }
     }
+
+    public static let v4Statements: [String] = [
+        """
+        CREATE TABLE IF NOT EXISTS sync_spaces (
+            space_id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL,
+            alias TEXT NOT NULL DEFAULT '',
+            last_seq INTEGER NOT NULL DEFAULT 0,
+            joined_at TEXT NOT NULL
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS crdt_fields (
+            space_id TEXT NOT NULL,
+            entity TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            field TEXT NOT NULL,
+            value TEXT,
+            stamp TEXT NOT NULL,
+            PRIMARY KEY (space_id, entity, entity_id, field)
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS outbox (
+            op_id TEXT PRIMARY KEY,
+            space_id TEXT NOT NULL,
+            entity TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            stamp TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_outbox_space ON outbox(space_id);",
+        """
+        CREATE TABLE IF NOT EXISTS sync_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS list_space (
+            list_id TEXT PRIMARY KEY,
+            space_id TEXT NOT NULL,
+            owner_stamp TEXT NOT NULL
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS list_group_space (
+            group_id TEXT PRIMARY KEY,
+            space_id TEXT NOT NULL,
+            owner_stamp TEXT NOT NULL
+        );
+        """
+    ]
 
     public static let v3Statements: [String] = [
         "ALTER TABLE lists ADD COLUMN icon TEXT NOT NULL DEFAULT '';"
