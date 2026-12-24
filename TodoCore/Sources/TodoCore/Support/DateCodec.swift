@@ -45,6 +45,30 @@ public enum DateCodec {
         return stampFormatter.date(from: s) ?? stampFallback.date(from: s)
     }
 
+    private static let wireFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f
+    }()
+
+    private static let wireFormatterNoFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f
+    }()
+
+    /// Sync wire format: UTC ISO8601 with milliseconds, e.g. `2026-12-24T08:00:00.000Z`.
+    public static func wireStamp(_ date: Date) -> String {
+        wireFormatter.string(from: date)
+    }
+
+    public static func date(fromWireStamp s: String?) -> Date? {
+        guard let s, !s.isEmpty else { return nil }
+        return wireFormatter.date(from: s) ?? wireFormatterNoFraction.date(from: s)
+    }
+
     public static func startOfDay(_ date: Date) -> Date { calendar.startOfDay(for: date) }
 
     public static func addDays(_ days: Int, to date: Date) -> Date {
