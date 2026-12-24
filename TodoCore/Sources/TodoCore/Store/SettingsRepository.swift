@@ -6,6 +6,8 @@ public enum SettingsKey {
     public static let legacyImportDone = "legacy_import_done"
     public static let hiddenSidebarItems = "hidden_sidebar_items"
     public static let myDayThemeColor = "my_day_theme_color"
+    public static let syncEnabled = "sync_enabled"
+    public static let syncWorkerURL = "sync_worker_url"
 }
 
 public enum SidebarVisibility {

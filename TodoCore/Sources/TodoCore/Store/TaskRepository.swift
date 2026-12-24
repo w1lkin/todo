@@ -41,11 +41,14 @@ public final class TaskRepository {
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);
                 """, bindValues(task))
             try syncTags(for: task)
+            ChangeRecorder.record(db: db, entity: .task, id: task.id, old: [:],
+                                  new: WireMapping.fields(of: task), now: task.createdAt)
         }
     }
 
     public func update(_ task: TaskItem, now: Date = Date()) throws {
         try db.transaction {
+            let old = try syncFields(id: task.id)
             var updated = task
             updated.updatedAt = now
             let today = DateCodec.day(now)
@@ -74,6 +77,10 @@ public final class TaskRepository {
                     updated.deletedAt.map(DateCodec.stamp), updated.id
                 ])
             try syncTags(for: updated)
+            if let old {
+                ChangeRecorder.record(db: db, entity: .task, id: updated.id, old: old,
+                                      new: WireMapping.fields(of: updated), now: now)
+            }
         }
     }
 
@@ -87,19 +94,61 @@ public final class TaskRepository {
 
     public func delete(id: String, now: Date = Date()) throws {
         try db.transaction {
+            let oldTask = try syncFields(id: id)
+            let stepRepo = StepRepository(db: db)
+            let stepIds = try db.query("SELECT id FROM steps WHERE task_id = ? AND deleted_at IS NULL;", [id])
+                .compactMap { $0["id"] as? String }
+            var oldSteps: [String: [String: JSONValue]] = [:]
+            for sid in stepIds {
+                if let fields = try stepRepo.syncFields(id: sid) { oldSteps[sid] = fields }
+            }
+
             let stamp = DateCodec.stamp(now)
+            let wire = DateCodec.wireStamp(now)
             try db.execute("UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;", [stamp, stamp, id])
             try db.execute("UPDATE steps SET deleted_at = ? WHERE task_id = ? AND deleted_at IS NULL;", [stamp, id])
             try db.execute("UPDATE attachments SET deleted_at = ? WHERE task_id = ? AND deleted_at IS NULL;", [stamp, id])
+
+            if let oldTask {
+                var new = oldTask
+                new["deletedAt"] = .string(wire)
+                ChangeRecorder.record(db: db, entity: .task, id: id, old: oldTask, new: new, now: now)
+            }
+            for (sid, old) in oldSteps {
+                var new = old
+                new["deletedAt"] = .string(wire)
+                ChangeRecorder.record(db: db, entity: .step, id: sid, old: old, new: new, now: now)
+            }
         }
     }
 
     public func restore(id: String, deletedAt: Date) throws {
         try db.transaction {
             let stamp = DateCodec.stamp(deletedAt)
+            let wire = DateCodec.wireStamp(deletedAt)
+            let oldTask = try syncFields(id: id)
+            let stepRepo = StepRepository(db: db)
+            let stepIds = try db.query("SELECT id FROM steps WHERE task_id = ? AND deleted_at = ?;", [id, stamp])
+                .compactMap { $0["id"] as? String }
+            var oldSteps: [String: [String: JSONValue]] = [:]
+            for sid in stepIds {
+                if let fields = try stepRepo.syncFields(id: sid) { oldSteps[sid] = fields }
+            }
+
             try db.execute("UPDATE tasks SET deleted_at = NULL WHERE id = ? AND deleted_at = ?;", [id, stamp])
             try db.execute("UPDATE steps SET deleted_at = NULL WHERE task_id = ? AND deleted_at = ?;", [id, stamp])
             try db.execute("UPDATE attachments SET deleted_at = NULL WHERE task_id = ? AND deleted_at = ?;", [id, stamp])
+
+            if let oldTask, oldTask["deletedAt"] == .string(wire) {
+                var new = oldTask
+                new["deletedAt"] = .null
+                ChangeRecorder.record(db: db, entity: .task, id: id, old: oldTask, new: new)
+            }
+            for (sid, old) in oldSteps where old["deletedAt"] == .string(wire) {
+                var new = old
+                new["deletedAt"] = .null
+                ChangeRecorder.record(db: db, entity: .step, id: sid, old: old, new: new)
+            }
         }
     }
 
@@ -120,9 +169,16 @@ public final class TaskRepository {
 
     public func move(id: String, after: String?, before: String?) throws {
         guard let task = try find(id: id) else { return }
+        let old = try syncFields(id: id)
         let lower = try after.flatMap { try db.query("SELECT position FROM tasks WHERE id = ?;", [$0]).first?["position"] as? String }
         let upper = try before.flatMap { try db.query("SELECT position FROM tasks WHERE id = ?;", [$0]).first?["position"] as? String }
-        try db.execute("UPDATE tasks SET position = ? WHERE id = ?;", [FractionalPosition.between(lower, upper), task.id])
+        let position = FractionalPosition.between(lower, upper)
+        try db.execute("UPDATE tasks SET position = ? WHERE id = ?;", [position, task.id])
+        if let old {
+            var new = old
+            new["position"] = .string(position)
+            ChangeRecorder.record(db: db, entity: .task, id: task.id, old: old, new: new)
+        }
     }
 
     /// 将截止日期为今天的未完成任务自动加入“我的一天”。
@@ -140,10 +196,17 @@ public final class TaskRepository {
             let stamp = DateCodec.stamp(now)
             for row in rows {
                 guard let id = row["id"] as? String else { continue }
+                let old = try syncFields(id: id)
                 let position = FractionalPosition.between(last, nil)
                 last = position
                 try db.execute("UPDATE tasks SET my_day_date = ?, my_day_position = ?, updated_at = ? WHERE id = ?;",
                                [today, position, stamp, id])
+                if let old {
+                    var new = old
+                    new["myDayDate"] = .string(today)
+                    new["myDayPosition"] = .string(position)
+                    ChangeRecorder.record(db: db, entity: .task, id: id, old: old, new: new, now: now)
+                }
             }
         }
     }
@@ -157,12 +220,26 @@ public final class TaskRepository {
     public func reorderMyDay(day: String, ids: [String], now: Date = Date()) throws {
         try db.transaction {
             let stamp = DateCodec.stamp(now)
+            var before: [String: [String: JSONValue]] = [:]
+            for id in ids {
+                if let fields = try syncFields(id: id) { before[id] = fields }
+            }
             var previous: String?
+            var assigned: [String: String] = [:]
             for id in ids {
                 let position = FractionalPosition.between(previous, nil)
                 try db.execute("UPDATE tasks SET my_day_position = ?, updated_at = ? WHERE id = ? AND my_day_date = ? AND deleted_at IS NULL;",
                                [position, stamp, id, day])
                 previous = position
+                assigned[id] = position
+            }
+            for id in ids {
+                guard let old = before[id], let position = assigned[id],
+                      old["myDayDate"] == .string(day),
+                      old["myDayPosition"] != .string(position) else { continue }
+                var new = old
+                new["myDayPosition"] = .string(position)
+                ChangeRecorder.record(db: db, entity: .task, id: id, old: old, new: new, now: now)
             }
         }
     }
@@ -188,7 +265,8 @@ public final class TaskRepository {
             """, [taskId]).compactMap { $0["name"] as? String }
     }
 
-    private func syncTags(for task: TaskItem) throws {
+    /// Recomputes `tags`/`task_tags` for a task from its title/notes (also used after remote merges).
+    func syncTags(for task: TaskItem) throws {
         let names = TagParser.tags(in: task.title + "\n" + task.notes)
         try db.execute("DELETE FROM task_tags WHERE task_id = ?;", [task.id])
         for name in names {
@@ -202,6 +280,11 @@ public final class TaskRepository {
             }
             try db.execute("INSERT OR IGNORE INTO task_tags(task_id, tag_id) VALUES(?, ?);", [task.id, tagId])
         }
+    }
+
+    /// Current wire fields of a task row (including soft-deleted rows), for diff recording.
+    func syncFields(id: String) throws -> [String: JSONValue]? {
+        try db.query("SELECT * FROM tasks WHERE id = ?;", [id]).first.flatMap(Self.map).map(WireMapping.fields(of:))
     }
 
     private func bindValues(_ task: TaskItem) -> [Any?] {
