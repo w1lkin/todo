@@ -85,7 +85,8 @@ final class SyncCryptoTests: XCTestCase {
         XCTAssertEqual(stamp, "1767000000000.00007.devA")
         XCTAssertEqual(Stamp.parseMs(stamp), 1_767_000_000_000)
         XCTAssertEqual(Stamp.parseCounter(stamp), 7)
-        XCTAssertNil(Stamp.parseMs("1767000000000.00007.devA"))
+        XCTAssertNil(Stamp.parseMs("1767000000000.0007.devA"))
+        XCTAssertNil(Stamp.parseMs("1767000000000.00007."))
         XCTAssertNil(Stamp.parseMs("bogus"))
 
         // ms wins, then counter, then deviceId.
