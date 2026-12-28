@@ -85,6 +85,7 @@ export function base32Decode(text: string): Uint8Array | null {
       bytes.push((value >>> (bits - 8)) & 0xff)
       bits -= 8
     }
+    value &= (1 << bits) - 1
   }
   // Canonical padding: leftover bits must be zero (26 chars => 2 leftover bits).
   if (bits > 0 && (value & ((1 << bits) - 1)) !== 0) return null
