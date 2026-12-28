@@ -289,6 +289,6 @@ extension IOSAppModel {
         undo = nil
         myDaySyncedDay = nil
         reload()
-        Task { await rescheduleNotifications() }
+        scheduleReschedule()
     }
 }

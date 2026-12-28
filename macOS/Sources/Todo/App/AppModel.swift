@@ -302,11 +302,13 @@ final class AppModel {
     func updateList(id: String, mutate: (inout TaskList) -> Void) {
         guard let env, var list = try? env.lists.find(id: id) else { return }
         let wasDefault = list.isDefault
+        let oldName = list.name
         mutate(&list)
         list.isDefault = wasDefault || list.isDefault
         do {
             try env.lists.update(list)
             reload()
+            if list.name != oldName { scheduleReschedule() }
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -319,7 +321,7 @@ final class AppModel {
             }
             selectedTaskId = nil
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -418,6 +420,27 @@ final class AppModel {
         }
     }
 
+    private var rescheduleTask: Task<Void, Never>?
+    private var rescheduleAgain = false
+
+    /// Coalesces concurrent reschedule requests into one serial chain, so a
+    /// stale request can never re-add a deleted task's notification after a
+    /// newer reschedule removed it.
+    func scheduleReschedule() {
+        if rescheduleTask != nil {
+            rescheduleAgain = true
+            return
+        }
+        rescheduleTask = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                self.rescheduleAgain = false
+                await self.rescheduleNotifications()
+            } while self.rescheduleAgain
+            self.rescheduleTask = nil
+        }
+    }
+
     func rescheduleNotifications() async {
         guard notificationsEnabled, let env else { return }
         guard let all = try? env.tasks.allActiveTasks() else { return }
@@ -427,7 +450,8 @@ final class AppModel {
                 _ = await NotificationService.shared.requestAuthorization()
             }
         }
-        let names = Dictionary(lists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let freshLists = (try? env.lists.all()) ?? lists
+        let names = Dictionary(freshLists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         await NotificationService.shared.reschedule(tasks: all, listNames: names)
     }
 
@@ -498,7 +522,7 @@ final class AppModel {
                 importProgress = nil
                 myDaySyncedDay = nil
                 reload()
-                Task { await rescheduleNotifications() }
+                scheduleReschedule()
             case .failure(let error):
                 importProgress = nil
                 errorMessage = error.localizedDescription
@@ -522,7 +546,7 @@ final class AppModel {
             selectedTaskId = nil
             undo = nil
             reload()
-            await rescheduleNotifications()
+            scheduleReschedule()
         } catch {
             errorMessage = error.localizedDescription
             if env == nil {

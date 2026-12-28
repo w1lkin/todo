@@ -416,7 +416,7 @@ final class IOSAppModel {
             }
             checkedIds.removeAll()
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -563,7 +563,7 @@ final class IOSAppModel {
                 anchor = position
             }
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -598,7 +598,7 @@ final class IOSAppModel {
                 try env.tasks.setCompleted(id: taskId, completed: false)
             }
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -626,7 +626,7 @@ final class IOSAppModel {
         do {
             try env.tasks.update(task)
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -655,7 +655,7 @@ final class IOSAppModel {
                 closeTask()
             }
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
             Task {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if self.undo?.deletedAt == now { self.undo = nil }
@@ -669,7 +669,7 @@ final class IOSAppModel {
             for id in undo.taskIds { try env.tasks.restore(id: id, deletedAt: undo.deletedAt) }
             self.undo = nil
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -936,8 +936,29 @@ final class IOSAppModel {
             do {
                 try env.tasks.update(updated)
                 reload()
-                Task { await rescheduleNotifications() }
+                scheduleReschedule()
             } catch { errorMessage = error.localizedDescription }
+        }
+    }
+
+    private var rescheduleTask: Task<Void, Never>?
+    private var rescheduleAgain = false
+
+    /// Coalesces concurrent reschedule requests into one serial chain, so a
+    /// stale request can never re-add a deleted task's notification after a
+    /// newer reschedule removed it.
+    func scheduleReschedule() {
+        if rescheduleTask != nil {
+            rescheduleAgain = true
+            return
+        }
+        rescheduleTask = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                self.rescheduleAgain = false
+                await self.rescheduleNotifications()
+            } while self.rescheduleAgain
+            self.rescheduleTask = nil
         }
     }
 
@@ -950,7 +971,8 @@ final class IOSAppModel {
                 _ = await NotificationService.shared.requestAuthorization()
             }
         }
-        let names = Dictionary(lists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let freshLists = (try? env.lists.all()) ?? lists
+        let names = Dictionary(freshLists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         await NotificationService.shared.reschedule(tasks: all, listNames: names)
     }
 

@@ -24,11 +24,24 @@ public final class NotificationService {
         await center.notificationSettings().authorizationStatus
     }
 
-    public func reschedule(tasks: [TaskItem], listNames: [String: String]) async {
-        let plans = NotificationPlanner.plans(tasks: tasks, listNames: listNames)
+    public func reschedule(tasks: [TaskItem], listNames: [String: String], now: Date = Date()) async {
+        let plans = NotificationPlanner.plans(tasks: tasks, listNames: listNames, now: now)
+        let plannedIds = Set(plans.map(\.identifier))
+
+        // Always drop every previously queued task notification first so stale
+        // reminders from deleted/completed tasks cannot fire later.
         let pending = await center.pendingNotificationRequests()
-        let stale = pending.map(\.identifier).filter { $0.hasPrefix(NotificationPlanner.prefix) }
-        center.removePendingNotificationRequests(withIdentifiers: stale)
+        let stalePending = pending.map(\.identifier).filter { $0.hasPrefix(NotificationPlanner.prefix) }
+        center.removePendingNotificationRequests(withIdentifiers: stalePending)
+
+        // Also clear already-delivered task notifications that no longer match
+        // the current plan (deleted tasks, old reminder times, etc.).
+        let delivered = await center.deliveredNotifications()
+        let staleDelivered = delivered.map(\.request.identifier).filter {
+            $0.hasPrefix(NotificationPlanner.prefix) && !plannedIds.contains($0)
+        }
+        center.removeDeliveredNotifications(withIdentifiers: staleDelivered)
+
         for plan in plans {
             let content = UNMutableNotificationContent()
             content.title = plan.title

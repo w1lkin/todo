@@ -50,7 +50,7 @@ extension AppModel {
                 anchor = position
             }
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -85,7 +85,7 @@ extension AppModel {
                 try env.tasks.setCompleted(id: taskId, completed: false)
             }
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -113,7 +113,11 @@ extension AppModel {
     func updateTaskTitle(taskId: String, title: String) {
         guard let env, var task = try? env.tasks.find(id: taskId) else { return }
         task.title = title
-        do { try env.tasks.update(task); reload() } catch { errorMessage = error.localizedDescription }
+        do {
+            try env.tasks.update(task)
+            reload()
+            scheduleReschedule()
+        } catch { errorMessage = error.localizedDescription }
     }
 
     func updateTaskImportance(taskId: String) {
@@ -128,7 +132,7 @@ extension AppModel {
         do {
             try env.tasks.update(task)
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -155,7 +159,7 @@ extension AppModel {
             checkedIds.subtract(ids)
             if let selectedTaskId, ids.contains(selectedTaskId) { self.selectedTaskId = nil }
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
             Task {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if self.undo?.deletedAt == now { self.undo = nil }
@@ -169,7 +173,7 @@ extension AppModel {
             for id in undo.taskIds { try env.tasks.restore(id: id, deletedAt: undo.deletedAt) }
             self.undo = nil
             reload()
-            Task { await rescheduleNotifications() }
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -206,6 +210,7 @@ extension AppModel {
             task.myDayPosition = nil
             try env.tasks.update(task)
             reload()
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -225,6 +230,7 @@ extension AppModel {
             }
             checkedIds.removeAll()
             reload()
+            scheduleReschedule()
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -293,7 +299,7 @@ extension AppModel {
             do {
                 try env.tasks.update(updated)
                 reload()
-                Task { await rescheduleNotifications() }
+                scheduleReschedule()
             } catch { errorMessage = error.localizedDescription }
         }
     }
