@@ -42,22 +42,58 @@ public enum ChangeRecorder {
         let changed = WireMapping.changedFields(old: old, new: new)
         guard !changed.isEmpty else { return }
         let store = SyncStore(db: db)
-        var dirtySpace: String?
+        var dirtySpaces: Set<String> = []
         do {
             try db.transaction {
+                if entity == .task,
+                   let oldList = old["listId"]?.stringValue,
+                   let newList = new["listId"]?.stringValue,
+                   oldList != newList,
+                   let oldSpace = try listSpaceOrPersonal(db: db, store: store, listId: oldList),
+                   let newSpace = try listSpaceOrPersonal(db: db, store: store, listId: newList),
+                   oldSpace != newSpace {
+                    // Cross-space move: tombstone in the old space, full snapshot (+ steps) in the new one.
+                    let wire = DateCodec.wireStamp(now)
+                    _ = try enqueue(store: store, spaceId: oldSpace, entity: .task, entityId: id,
+                                    fields: ["deletedAt": .string(wire)], now: now)
+                    _ = try enqueue(store: store, spaceId: newSpace, entity: .task, entityId: id,
+                                    fields: new, now: now)
+                    try transferSteps(db: db, store: store, taskId: id, from: oldSpace, to: newSpace, now: now)
+                    dirtySpaces.insert(oldSpace)
+                    dirtySpaces.insert(newSpace)
+                    return
+                }
                 guard let spaceId = try resolveSpace(db: db, store: store, entity: entity, id: id, old: old, new: new) else {
                     return
                 }
                 _ = try enqueue(store: store, spaceId: spaceId, entity: entity, entityId: id,
                                 fields: changed, now: now)
-                dirtySpace = spaceId
+                dirtySpaces.insert(spaceId)
             }
         } catch {
             return
         }
-        if let dirtySpace {
+        for spaceId in dirtySpaces {
             NotificationCenter.default.post(name: didChangeNotification, object: nil,
-                                            userInfo: ["spaceId": dirtySpace])
+                                            userInfo: ["spaceId": spaceId])
+        }
+    }
+
+    private static func listSpaceOrPersonal(db: SQLiteDB, store: SyncStore, listId: String) throws -> String? {
+        if let mapped = try store.listSpace(listId: listId) { return mapped.spaceId }
+        return try personalSpace(db: db, store: store)
+    }
+
+    private static func transferSteps(db: SQLiteDB, store: SyncStore, taskId: String,
+                                      from oldSpace: String, to newSpace: String, now: Date) throws {
+        let wire = DateCodec.wireStamp(now)
+        let rows = try db.query("SELECT * FROM steps WHERE task_id = ? AND deleted_at IS NULL;", [taskId])
+        for row in rows {
+            guard let step = StepRepository.map(row) else { continue }
+            _ = try enqueue(store: store, spaceId: oldSpace, entity: .step, entityId: step.id,
+                            fields: ["deletedAt": .string(wire)], now: now)
+            _ = try enqueue(store: store, spaceId: newSpace, entity: .step, entityId: step.id,
+                            fields: WireMapping.fields(of: step), now: now)
         }
     }
 
